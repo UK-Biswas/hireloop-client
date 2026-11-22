@@ -53,7 +53,7 @@ const socials = [
 
 export function SiteFooter() {
   return (
-    <footer className="mx-auto w-full max-w-[1440px] px-4 pt-8 pb-10 sm:px-8 lg:px-[60px]">
+    <footer className="mx-auto w-full max-w-[1440px] px-4 sm:px-8 lg:px-[60px]">
       <div className="rounded-2xl bg-[#010103] py-10">
         <div className="flex flex-col gap-12 lg:flex-row lg:justify-between lg:gap-16">
           <div className="flex flex-col gap-6 lg:max-w-[288px]">
