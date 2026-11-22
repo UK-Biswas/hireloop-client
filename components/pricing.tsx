@@ -113,7 +113,7 @@ function PriceCard({ plan, billing }: { plan: Plan; billing: Billing }) {
       )}
     >
       <div className="flex flex-col gap-8">
-        <header className="flex items-center justify-between gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#595959]/40">
               <Icon aria-hidden className="size-6 text-white" strokeWidth={1.5} />
@@ -123,7 +123,7 @@ function PriceCard({ plan, billing }: { plan: Plan; billing: Billing }) {
             </h3>
           </div>
           <p className="flex items-end gap-1">
-            <span className="font-jakarta text-[40px] leading-[1.2] font-semibold tracking-[-0.02em] text-white">
+            <span className="font-jakarta text-[32px] leading-[1.2] font-semibold tracking-[-0.02em] text-white sm:text-[40px]">
               {plan.price[billing]}
             </span>
             <span className="pb-1 font-inter-tight text-sm leading-[1.7] text-white">
