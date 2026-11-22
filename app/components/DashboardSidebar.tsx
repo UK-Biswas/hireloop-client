@@ -1,3 +1,18 @@
+"use client";
+
+import Link from "next/link";
+import {
+    Bookmark,
+    Briefcase,
+    Building2,
+    FileText,
+    LayoutDashboard,
+    Settings,
+    Users,
+    Wallet,
+    type LucideIcon,
+} from "lucide-react";
+
 import {
     Sidebar,
     SidebarContent,
@@ -9,24 +24,134 @@ import {
     SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { useSession } from "@/lib/auth-client";
-import { Plus } from "lucide-react";
 
-const menuItemsByRole = {
+export type UserRole = "seeker" | "recruiter" | "admin";
+
+export type MenuItem = {
+    id: string;
+    name: string;
+    url: string;
+    icon: LucideIcon;
+};
+
+export const menuItemsByRole: Record<UserRole, MenuItem[]> = {
     seeker: [
-
+        {
+            id: "dashboard",
+            name: "Dashboard",
+            url: "/dashboard/seeker",
+            icon: LayoutDashboard,
+        },
+        {
+            id: "jobs",
+            name: "Jobs",
+            url: "/dashboard/seeker/jobs",
+            icon: Briefcase,
+        },
+        {
+            id: "saved-jobs",
+            name: "Saved Jobs",
+            url: "/dashboard/seeker/saved-jobs",
+            icon: Bookmark,
+        },
+        {
+            id: "applications",
+            name: "Applications",
+            url: "/dashboard/seeker/applications",
+            icon: FileText,
+        },
+        {
+            id: "billing",
+            name: "Billing",
+            url: "/dashboard/seeker/billing",
+            icon: Wallet,
+        },
+        {
+            id: "settings",
+            name: "Settings",
+            url: "/dashboard/seeker/settings",
+            icon: Settings,
+        },
     ],
     recruiter: [
-
+        {
+            id: "dashboard",
+            name: "Dashboard",
+            url: "/dashboard/recruiter",
+            icon: LayoutDashboard,
+        },
+        {
+            id: "company",
+            name: "My Company",
+            url: "/dashboard/recruiter/company",
+            icon: Building2,
+        },
+        {
+            id: "jobs",
+            name: "Manage Jobs",
+            url: "/dashboard/recruiter/jobs",
+            icon: Briefcase,
+        },
+        {
+            id: "applications",
+            name: "Applications",
+            url: "/dashboard/recruiter/applications",
+            icon: FileText,
+        },
+        {
+            id: "settings",
+            name: "Settings",
+            url: "/dashboard/recruiter/settings",
+            icon: Settings,
+        },
     ],
-    admin: {
+    admin: [
+        {
+            id: "dashboard",
+            name: "Dashboard",
+            url: "/dashboard/admin",
+            icon: LayoutDashboard,
+        },
+        {
+            id: "users",
+            name: "Users",
+            url: "/dashboard/admin/users",
+            icon: Users,
+        },
+        {
+            id: "companies",
+            name: "Companies",
+            url: "/dashboard/admin/companies",
+            icon: Building2,
+        },
+        {
+            id: "jobs",
+            name: "Jobs",
+            url: "/dashboard/admin/jobs",
+            icon: Briefcase,
+        },
+        {
+            id: "payments",
+            name: "Payments",
+            url: "/dashboard/admin/payments",
+            icon: Wallet,
+        },
+        {
+            id: "settings",
+            name: "Settings",
+            url: "/dashboard/admin/settings",
+            icon: Settings,
+        },
+    ],
+};
 
-    }
-}
+const isUserRole = (role?: string | null): role is UserRole =>
+    role === "seeker" || role === "recruiter" || role === "admin";
 
 const DashboardSidebar = () => {
 
-    const {data: session, isPending} = useSession();
-    const role = session?.user?.role || 'seeker';
+    const { data: session } = useSession();
+    const role = isUserRole(session?.user?.role) ? session.user.role : "seeker";
 
     return (
         <Sidebar>
@@ -36,14 +161,16 @@ const DashboardSidebar = () => {
                 <SidebarGroup />
                 <SidebarGroup>
                     <SidebarMenu>
-                        {menuItemsByRole[role].map((item) => (
-                            <SidebarMenuItem key={item.id}>
-                                <SidebarMenuButton render={<a href={item.url} />}>
-                                    <item.icon />
-                                    <span>{item.name}</span>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
+                        {
+                            menuItemsByRole[role].map((item) => (
+                                <SidebarMenuItem key={item.id}>
+                                    <SidebarMenuButton render={<Link href={item.url} />}>
+                                        <item.icon />
+                                        <span>{item.name}</span>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            ))
+                        }
                     </SidebarMenu>
                 </SidebarGroup>
             </SidebarContent>
