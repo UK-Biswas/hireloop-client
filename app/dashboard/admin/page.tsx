@@ -1,11 +1,7 @@
-import React from 'react';
+import { AdminDashboard } from "@/app/components/dashboard/AdminDashboard";
 
 const AdminDashboardPage = () => {
-    return (
-        <div>
-            <h2>Admin Dashboard</h2>
-        </div>
-    );
+    return <AdminDashboard />;
 };
 
 export default AdminDashboardPage;

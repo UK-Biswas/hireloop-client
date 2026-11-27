@@ -1,11 +1,7 @@
-import React from 'react';
+import { SeekerDashboard } from "@/app/components/dashboard/SeekerDashboard";
 
 const SeekerDashboardPage = () => {
-    return (
-        <div>
-            <h2>Seeker Dashboard</h2>
-        </div>
-    );
+    return <SeekerDashboard />;
 };
 
 export default SeekerDashboardPage;

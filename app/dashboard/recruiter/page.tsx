@@ -1,11 +1,7 @@
-import React from 'react';
+import { RecruiterDashboard } from "@/app/components/dashboard/RecruiterDashboard";
 
 const RecruiterDashboardPage = () => {
-    return (
-        <div>
-            <h2>Recruiter Dashboard</h2>
-        </div>
-    );
+    return <RecruiterDashboard />;
 };
 
 export default RecruiterDashboardPage;
