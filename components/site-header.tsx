@@ -22,11 +22,7 @@ import { authClient, useSession } from "@/lib/auth-client"
 import { scrollToSection } from "@/lib/scroll-to-section"
 import { cn } from "@/lib/utils"
 
-const navLinks = [
-  { label: "Browse Jobs", sectionId: "jobs" },
-  { label: "Company", sectionId: "company" },
-  { label: "Pricing", sectionId: "pricing" },
-]
+
 
 function UserAvatar({
   image,
@@ -65,12 +61,27 @@ function UserAvatar({
   )
 }
 
+type NavLink =
+  | { label: string; sectionId: string }
+  | { label: string; href: string }
+
 export function SiteHeader() {
   const router = useRouter()
   const { data: session, isPending } = useSession()
   const [isSigningOut, setIsSigningOut] = React.useState(false)
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false)
   const pendingSectionRef = React.useRef<string | null>(null)
+
+  const dashboardHref = session?.user?.role
+    ? `/dashboard/${session.user.role}`
+    : "/dashboard/seeker"
+
+  const navLinks: NavLink[] = [
+    { label: "Browse Jobs", sectionId: "jobs" },
+    { label: "Company", sectionId: "company" },
+    { label: "Pricing", sectionId: "pricing" },
+    { label: "Dashboard", href: dashboardHref },
+  ]
 
   const user = session?.user
   const displayName =
@@ -107,15 +118,25 @@ export function SiteHeader() {
             className="hidden h-full items-center lg:flex"
           >
             <div className="flex items-center gap-10">
-              {navLinks.map((link) => (
-                <SectionLink
-                  key={link.sectionId}
-                  sectionId={link.sectionId}
-                  className="cursor-pointer font-geist text-base leading-[1.8] tracking-[-0.2px] text-white transition-opacity hover:opacity-70 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
-                >
-                  {link.label}
-                </SectionLink>
-              ))}
+              {navLinks.map((link) =>
+                "href" in link ? (
+                  <Link
+                    key={link.label}
+                    href={link.href}
+                    className="cursor-pointer font-geist text-base leading-[1.8] tracking-[-0.2px] text-white transition-opacity hover:opacity-70 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
+                  >
+                    {link.label}
+                  </Link>
+                ) : (
+                  <SectionLink
+                    key={link.label}
+                    sectionId={link.sectionId}
+                    className="cursor-pointer font-geist text-base leading-[1.8] tracking-[-0.2px] text-white transition-opacity hover:opacity-70 focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:outline-none"
+                  >
+                    {link.label}
+                  </SectionLink>
+                )
+              )}
             </div>
 
             <span aria-hidden className="mx-6 h-6 w-px bg-[#a8a8a8]/40" />
@@ -241,17 +262,27 @@ export function SiteHeader() {
                   aria-label="Mobile navigation"
                   className="flex flex-col gap-1 px-4 py-6"
                 >
-                  {navLinks.map((link) => (
-                    <SheetClose
-                      key={link.sectionId}
-                      className="cursor-pointer rounded-xl px-3 py-3 text-left font-manrope text-lg font-medium text-white transition-colors hover:bg-white/[0.06]"
-                      onClick={() => {
-                        pendingSectionRef.current = link.sectionId
-                      }}
-                    >
-                      {link.label}
-                    </SheetClose>
-                  ))}
+                  {navLinks.map((link) =>
+                    "href" in link ? (
+                      <SheetClose
+                        key={link.label}
+                        render={<Link href={link.href} />}
+                        className="cursor-pointer rounded-xl px-3 py-3 text-left font-manrope text-lg font-medium text-white transition-colors hover:bg-white/[0.06]"
+                      >
+                        {link.label}
+                      </SheetClose>
+                    ) : (
+                      <SheetClose
+                        key={link.label}
+                        className="cursor-pointer rounded-xl px-3 py-3 text-left font-manrope text-lg font-medium text-white transition-colors hover:bg-white/[0.06]"
+                        onClick={() => {
+                          pendingSectionRef.current = link.sectionId
+                        }}
+                      >
+                        {link.label}
+                      </SheetClose>
+                    )
+                  )}
 
                   <div className="my-4 h-px bg-white/10" />
 
