@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { connection } from "next/server";
-import type { UpdateFilter } from "mongodb";
+import { ObjectId, type UpdateFilter } from "mongodb";
 
 import { getJobsDb } from "./mongodb";
 import {
@@ -17,11 +17,15 @@ import {
 const JOBS_COLLECTION = "jobs";
 const JOB_FILTER = { kind: "job" } as const;
 
+type JobId = string | ObjectId;
+
 type JobDocument = Omit<RecruiterJob, "id"> & {
-    _id: string;
+    _id: JobId;
     kind: "job";
-    createdAt: Date;
+    createdAt: Date | string;
 };
+
+const OBJECT_ID_PATTERN = /^[0-9a-fA-F]{24}$/;
 
 async function getJobsCollection() {
     const db = await getJobsDb();
@@ -30,9 +34,15 @@ async function getJobsCollection() {
     return db.collection<JobDocument>(JOBS_COLLECTION);
 }
 
+// Seed data uses ObjectId values while jobs created through the app use UUID
+// strings, so lookups have to accept both representations.
+function toIdFilter(id: string): JobId {
+    return OBJECT_ID_PATTERN.test(id) ? new ObjectId(id) : id;
+}
+
 function toRecruiterJob(doc: JobDocument): RecruiterJob {
     return {
-        id: doc._id,
+        id: typeof doc._id === "string" ? doc._id : doc._id.toHexString(),
         title: doc.title,
         company: doc.company,
         location: doc.location,
@@ -224,7 +234,7 @@ export async function updateJob(
 
     if (Object.keys(set).length > 0) {
         const result = await collection.updateOne(
-            { _id: id, ...JOB_FILTER },
+            { _id: toIdFilter(id), ...JOB_FILTER },
             { $set: set } as UpdateFilter<JobDocument>
         );
 
@@ -233,7 +243,10 @@ export async function updateJob(
         }
     }
 
-    const doc = await collection.findOne({ _id: id, ...JOB_FILTER });
+    const doc = await collection.findOne({
+        _id: toIdFilter(id),
+        ...JOB_FILTER,
+    });
 
     if (!doc) {
         throw new Error("This job no longer exists.");
@@ -248,7 +261,10 @@ export async function deleteJob(id: string): Promise<boolean> {
     }
 
     const collection = await getJobsCollection();
-    const result = await collection.deleteOne({ _id: id, ...JOB_FILTER });
+    const result = await collection.deleteOne({
+        _id: toIdFilter(id),
+        ...JOB_FILTER,
+    });
 
     return result.deletedCount > 0;
 }
@@ -261,7 +277,10 @@ export async function duplicateJob(
     }
 
     const collection = await getJobsCollection();
-    const source = await collection.findOne({ _id: id, ...JOB_FILTER });
+    const source = await collection.findOne({
+        _id: toIdFilter(id),
+        ...JOB_FILTER,
+    });
 
     if (!source) {
         return null;
