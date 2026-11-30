@@ -1,32 +1,39 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
     ArrowRight,
     Banknote,
     BriefcaseBusiness,
     CalendarClock,
     CheckCircle2,
+    Copy,
     MapPin,
     Pause,
+    Pencil,
     Play,
     Plus,
     Sparkles,
+    Trash2,
     UserRoundCheck,
     Users,
     X,
 } from "lucide-react";
 
+import {
+    createJobAction,
+    deleteJobAction,
+    duplicateJobAction,
+    updateJobAction,
+} from "@/lib/actions/job";
 import { useSession } from "@/lib/auth-client";
+import type { NewJobInput, RecruiterJob } from "@/lib/job-types";
 import { cn } from "@/lib/utils";
 
-import { AddJobDialog, type NewJobInput } from "./AddJobDialog";
+import { AddJobDialog } from "./AddJobDialog";
 import {
-    addRecruiterJob,
-    updateRecruiterJob,
-    useRecruiterJobs,
-} from "./jobs-store";
-import {
+    ConfirmDialog,
     EmptyState,
     Field,
     FilterSelect,
@@ -49,25 +56,34 @@ import {
     StatusPill,
 } from "./ui";
 
-export function RecruiterJobsPage() {
-    const jobs = useRecruiterJobs();
+export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("All");
     const [isDialogOpen, setIsDialogOpen] = React.useState(false);
+    const [editingJob, setEditingJob] = React.useState<RecruiterJob | null>(
+        null
+    );
+    const [isEditOpen, setIsEditOpen] = React.useState(false);
+    const [deleteTarget, setDeleteTarget] = React.useState<RecruiterJob | null>(
+        null
+    );
     const [justAdded, setJustAdded] = React.useState<string | null>(null);
+    const [notice, setNotice] = React.useState<string | null>(null);
+    const [pending, setPending] = React.useState(false);
 
     const activeJobs = jobs.filter((job) => job.status === "Active").length;
     const pausedJobs = jobs.filter((job) => job.status === "Paused").length;
+    const draftJobs = jobs.filter((job) => job.status === "Draft").length;
     const totalApplicants = jobs.reduce(
         (total, job) => total + job.applicants,
         0
     );
 
-    const statuses = ["All", "Active", "Paused"];
+    const statuses = ["All", "Active", "Paused", "Draft"];
     const results = jobs.filter((job) => {
         const matchesQuery =
             !query ||
-            `${job.title} ${job.location} ${job.type}`
+            `${job.title} ${job.company} ${job.location} ${job.type} ${job.workMode}`
                 .toLowerCase()
                 .includes(query.toLowerCase());
         const matchesStatus = status === "All" || job.status === status;
@@ -75,15 +91,123 @@ export function RecruiterJobsPage() {
         return matchesQuery && matchesStatus;
     });
 
-    function handleAddJob(input: NewJobInput) {
-        const job = addRecruiterJob(input);
-        setJustAdded(job.id);
+    async function runAction<T>(
+        action: () => Promise<T>,
+        onSuccess: (result: T) => void
+    ) {
+        if (pending) {
+            return;
+        }
+
+        setPending(true);
+
+        try {
+            const result = await action();
+            onSuccess(result);
+        } catch (error) {
+            setNotice(
+                error instanceof Error
+                    ? error.message
+                    : "Unable to save changes. Please try again."
+            );
+            // Close dialogs so the message above is visible after a failure.
+            setIsDialogOpen(false);
+            setIsEditOpen(false);
+            setEditingJob(null);
+            setDeleteTarget(null);
+        } finally {
+            setPending(false);
+        }
     }
 
-    function toggleStatus(id: string, current: "Active" | "Paused" | "Draft") {
-        updateRecruiterJob(id, {
-            status: current === "Active" ? "Paused" : "Active",
-        });
+    function handleAddJob(input: NewJobInput) {
+        return runAction(
+            () => createJobAction(input),
+            (job) => {
+                setJustAdded(job.id);
+                setNotice(`${job.title} published.`);
+                setIsDialogOpen(false);
+            }
+        );
+    }
+
+    function handleEditJob(input: NewJobInput) {
+        if (!editingJob) {
+            return Promise.resolve();
+        }
+
+        const target = editingJob;
+
+        return runAction(
+            () =>
+                updateJobAction(target.id, {
+                    ...input,
+                    company: input.company || target.company,
+                }),
+            (job) => {
+                setJustAdded(job.id);
+                setNotice(`${job.title} updated.`);
+                setIsEditOpen(false);
+                setEditingJob(null);
+            }
+        );
+    }
+
+    function toggleStatus(job: RecruiterJob) {
+        const nextStatus = job.status === "Active" ? "Paused" : "Active";
+
+        return runAction(
+            () => updateJobAction(job.id, { status: nextStatus }),
+            () => {
+                setNotice(
+                    `${job.title} ${nextStatus === "Active" ? "activated" : "paused"}.`
+                );
+            }
+        );
+    }
+
+    function handleDuplicate(job: RecruiterJob) {
+        return runAction(
+            () => duplicateJobAction(job.id),
+            (copy) => {
+                if (!copy) {
+                    setNotice(`${job.title} could not be duplicated.`);
+                    return;
+                }
+
+                setJustAdded(copy.id);
+                setStatus("All");
+                setNotice(`${job.title} duplicated as a draft.`);
+            }
+        );
+    }
+
+    function handleDelete() {
+        if (!deleteTarget) {
+            return Promise.resolve();
+        }
+
+        const target = deleteTarget;
+
+        return runAction(
+            () => deleteJobAction(target.id),
+            () => {
+                setNotice(`${target.title} deleted.`);
+                setDeleteTarget(null);
+            }
+        );
+    }
+
+    function toFormValues(job: RecruiterJob): NewJobInput {
+        return {
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            type: job.type,
+            workMode: job.workMode,
+            salary: job.salary,
+            description: job.description ?? "",
+        };
     }
 
     return (
@@ -96,6 +220,7 @@ export function RecruiterJobsPage() {
                     <button
                         type="button"
                         onClick={() => setIsDialogOpen(true)}
+                        disabled={pending}
                         className={primaryButtonClass}
                     >
                         <Plus className="size-3.5" />
@@ -103,6 +228,8 @@ export function RecruiterJobsPage() {
                     </button>
                 }
             />
+
+            <Toast message={notice} />
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
@@ -115,7 +242,6 @@ export function RecruiterJobsPage() {
                 <StatCard
                     label="Total applicants"
                     value={String(totalApplicants)}
-                    trend={{ value: "+18 this week", direction: "up" }}
                     detail="Across all roles"
                     icon={Users}
                     accent="pink"
@@ -123,14 +249,14 @@ export function RecruiterJobsPage() {
                 <StatCard
                     label="Paused jobs"
                     value={String(pausedJobs)}
-                    detail="Hidden from candidates"
+                    detail={`${draftJobs} draft${draftJobs === 1 ? "" : "s"} waiting`}
                     icon={Pause}
                     accent="blue"
                 />
                 <StatCard
                     label="Avg. time to hire"
-                    value="21d"
-                    detail="3 days faster than last month"
+                    value="—"
+                    detail="No completed hires yet"
                     icon={CalendarClock}
                     accent="green"
                 />
@@ -230,43 +356,80 @@ export function RecruiterJobsPage() {
                                     </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center justify-between gap-4 lg:justify-end">
-                                    <div className="text-right">
+                                <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
+                                    <Link
+                                        href={`/dashboard/recruiter/applications?job=${encodeURIComponent(job.title)}`}
+                                        className="text-right transition-colors hover:text-[#a49eff]"
+                                        title={`View applicants for ${job.title}`}
+                                    >
                                         <p className="font-inter text-sm font-semibold text-[#f4f4f5]">
                                             {job.applicants}
                                         </p>
                                         <p className="font-inter text-[10px] text-[#7c7f87]">
                                             applicants
                                         </p>
-                                    </div>
+                                    </Link>
                                     <div className="min-w-[92px] text-right">
                                         <StatusPill status={job.status} />
                                         <p className="mt-1 font-inter text-[10px] text-[#7c7f87]">
                                             {job.posted}
                                         </p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            toggleStatus(job.id, job.status)
-                                        }
-                                        className={cn(
-                                            subtleButtonClass,
-                                            "min-w-[76px]"
-                                        )}
-                                    >
-                                        {job.status === "Active" ? (
-                                            <>
-                                                <Pause className="size-3" />
-                                                Pause
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Play className="size-3" />
-                                                Activate
-                                            </>
-                                        )}
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setEditingJob(job);
+                                                setIsEditOpen(true);
+                                            }}
+                                            disabled={pending}
+                                            className={subtleButtonClass}
+                                            aria-label={`Edit ${job.title}`}
+                                        >
+                                            <Pencil className="size-3" />
+                                            Edit
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleStatus(job)}
+                                            disabled={pending}
+                                            className={cn(
+                                                subtleButtonClass,
+                                                "min-w-[76px]"
+                                            )}
+                                        >
+                                            {job.status === "Active" ? (
+                                                <>
+                                                    <Pause className="size-3" />
+                                                    Pause
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Play className="size-3" />
+                                                    Activate
+                                                </>
+                                            )}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDuplicate(job)}
+                                            disabled={pending}
+                                            aria-label={`Duplicate ${job.title}`}
+                                            title="Duplicate job"
+                                            className="inline-flex size-7 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.02] text-[#a1a4aa] transition-colors hover:bg-white/[0.06] hover:text-white"
+                                        >
+                                            <Copy className="size-3" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setDeleteTarget(job)}
+                                            disabled={pending}
+                                            className="inline-flex h-7 items-center justify-center gap-1.5 rounded-md border border-rose-400/20 bg-rose-400/[0.07] px-2 font-inter text-[10px] font-semibold text-rose-300 transition-colors hover:bg-rose-400/15 hover:text-rose-200 disabled:opacity-60"
+                                        >
+                                            <Trash2 className="size-3" />
+                                            Delete
+                                        </button>
+                                    </div>
                                 </div>
                             </article>
                         ))}
@@ -275,10 +438,39 @@ export function RecruiterJobsPage() {
             </Panel>
 
             <AddJobDialog
-                key={isDialogOpen ? "open" : "closed"}
+                key={isDialogOpen ? "create-open" : "create-closed"}
                 open={isDialogOpen}
                 onOpenChange={setIsDialogOpen}
                 onAdd={handleAddJob}
+            />
+
+            <AddJobDialog
+                key={isEditOpen ? `edit-${editingJob?.id}` : "edit-closed"}
+                mode="edit"
+                open={isEditOpen}
+                initialJob={
+                    editingJob ? toFormValues(editingJob) : null
+                }
+                onOpenChange={(open) => {
+                    setIsEditOpen(open);
+                    if (!open) {
+                        setEditingJob(null);
+                    }
+                }}
+                onAdd={handleEditJob}
+            />
+
+            <ConfirmDialog
+                open={Boolean(deleteTarget)}
+                title="Delete this job posting?"
+                description={
+                    deleteTarget
+                        ? `"${deleteTarget.title}" and its ${deleteTarget.applicants} applicant${deleteTarget.applicants === 1 ? "" : "s"} will be removed. This action cannot be undone.`
+                        : ""
+                }
+                confirmLabel="Delete job"
+                onCancel={() => setDeleteTarget(null)}
+                onConfirm={handleDelete}
             />
         </div>
     );
@@ -293,57 +485,6 @@ type Applicant = {
     email: string;
 };
 
-const seedApplicants: Applicant[] = [
-    {
-        id: "cand-1",
-        name: "Maya Chen",
-        role: "Senior Product Designer",
-        stage: "Interview",
-        applied: "Mar 12",
-        email: "maya.chen@example.com",
-    },
-    {
-        id: "cand-2",
-        name: "Jordan Lee",
-        role: "Frontend Engineer",
-        stage: "Screening",
-        applied: "Mar 11",
-        email: "jordan.lee@example.com",
-    },
-    {
-        id: "cand-3",
-        name: "Priya Nair",
-        role: "Growth Marketing Manager",
-        stage: "New",
-        applied: "Mar 11",
-        email: "priya.nair@example.com",
-    },
-    {
-        id: "cand-4",
-        name: "Tom Becker",
-        role: "Customer Success Lead",
-        stage: "Offer",
-        applied: "Mar 10",
-        email: "tom.becker@example.com",
-    },
-    {
-        id: "cand-5",
-        name: "Ana Silva",
-        role: "Senior Product Designer",
-        stage: "Hired",
-        applied: "Mar 8",
-        email: "ana.silva@example.com",
-    },
-    {
-        id: "cand-6",
-        name: "Liam Wright",
-        role: "Frontend Engineer",
-        stage: "Rejected",
-        applied: "Mar 6",
-        email: "liam.wright@example.com",
-    },
-];
-
 const stageOrder: Applicant["stage"][] = [
     "New",
     "Screening",
@@ -352,9 +493,13 @@ const stageOrder: Applicant["stage"][] = [
     "Hired",
 ];
 
-export function RecruiterApplicationsPage() {
-    const [applicants, setApplicants] = React.useState(seedApplicants);
-    const [query, setQuery] = React.useState("");
+export function RecruiterApplicationsPage({
+    initialQuery = "",
+}: {
+    initialQuery?: string;
+}) {
+    const [applicants, setApplicants] = React.useState<Applicant[]>([]);
+    const [query, setQuery] = React.useState(initialQuery);
     const [stage, setStage] = React.useState("All");
 
     const stages = ["All", ...stageOrder, "Rejected"] as const;
@@ -418,7 +563,6 @@ export function RecruiterApplicationsPage() {
                 <StatCard
                     label="Total applicants"
                     value={String(applicants.length)}
-                    trend={{ value: "+18 this week", direction: "up" }}
                     detail="Across all open roles"
                     icon={Users}
                     accent="purple"
@@ -426,7 +570,7 @@ export function RecruiterApplicationsPage() {
                 <StatCard
                     label="In interview"
                     value={String(counts.Interview ?? 0)}
-                    detail="2 scheduled this week"
+                    detail="No interviews scheduled"
                     icon={CalendarClock}
                     accent="blue"
                 />

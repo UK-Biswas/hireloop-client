@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, Search, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ChevronDown, Search, type LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -249,5 +249,92 @@ export function Toast({ message }: { message: string | null }) {
         >
             {message}
         </p>
+    );
+}
+
+export function ConfirmDialog({
+    open,
+    title,
+    description,
+    confirmLabel = "Delete",
+    cancelLabel = "Cancel",
+    onConfirm,
+    onCancel,
+}: {
+    open: boolean;
+    title: string;
+    description: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm: () => void;
+    onCancel: () => void;
+}) {
+    React.useEffect(() => {
+        if (!open) {
+            return;
+        }
+
+        function handleKeyDown(event: KeyboardEvent) {
+            if (event.key === "Escape") {
+                onCancel();
+            }
+        }
+
+        window.addEventListener("keydown", handleKeyDown);
+        return () => window.removeEventListener("keydown", handleKeyDown);
+    }, [open, onCancel]);
+
+    if (!open) {
+        return null;
+    }
+
+    return (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <button
+                type="button"
+                aria-label="Close confirmation dialog"
+                onClick={onCancel}
+                className="absolute inset-0 cursor-default bg-black/75 backdrop-blur-sm"
+            />
+            <div
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="confirm-dialog-title"
+                aria-describedby="confirm-dialog-description"
+                className="relative z-10 w-full max-w-sm rounded-2xl border border-white/[0.08] bg-[#141416] p-5 shadow-[0_30px_120px_-20px_rgba(0,0,0,0.9)]"
+            >
+                <span className="flex size-10 items-center justify-center rounded-lg border border-rose-400/25 bg-rose-400/10 text-rose-300">
+                    <AlertTriangle className="size-5" />
+                </span>
+                <h2
+                    id="confirm-dialog-title"
+                    className="mt-3 font-manrope text-base font-semibold text-[#f4f4f5]"
+                >
+                    {title}
+                </h2>
+                <p
+                    id="confirm-dialog-description"
+                    className="mt-1 font-inter text-xs leading-relaxed text-[#a1a4aa]"
+                >
+                    {description}
+                </p>
+                <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button
+                        type="button"
+                        onClick={onCancel}
+                        className={secondaryButtonClass}
+                    >
+                        {cancelLabel}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onConfirm}
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-rose-500 px-3.5 font-inter text-xs font-semibold text-white transition-colors hover:bg-rose-400"
+                    >
+                        {confirmLabel}
+                    </button>
+                </div>
+            </div>
+        </div>
     );
 }

@@ -3,20 +3,14 @@
 import * as React from "react";
 import { BriefcaseBusiness, Plus, X } from "lucide-react";
 
+import {
+    EMPLOYMENT_TYPES as employmentTypes,
+    WORK_MODES as workModes,
+    type NewJobInput,
+} from "@/lib/job-types";
 import { cn } from "@/lib/utils";
 
-export type NewJobInput = {
-    title: string;
-    company: string;
-    location: string;
-    type: string;
-    workMode: string;
-    salary: string;
-    description: string;
-};
-
-const employmentTypes = ["Full-time", "Part-time", "Contract", "Internship"];
-const workModes = ["Remote", "Hybrid", "On-site"];
+export type { NewJobInput } from "@/lib/job-types";
 
 const emptyForm: NewJobInput = {
     title: "",
@@ -32,12 +26,19 @@ export function AddJobDialog({
     open,
     onOpenChange,
     onAdd,
+    initialJob,
+    mode = "create",
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    onAdd: (job: NewJobInput) => void;
+    onAdd: (job: NewJobInput) => void | Promise<void>;
+    initialJob?: NewJobInput | null;
+    mode?: "create" | "edit";
 }) {
-    const [form, setForm] = React.useState<NewJobInput>(emptyForm);
+    const [form, setForm] = React.useState<NewJobInput>(
+        initialJob ?? emptyForm
+    );
+    const [submitting, setSubmitting] = React.useState(false);
     const [errors, setErrors] = React.useState<
         Partial<Record<keyof NewJobInput, string>>
     >({});
@@ -72,7 +73,7 @@ export function AddJobDialog({
     }, [open, onOpenChange]);
 
     function close() {
-        setForm(emptyForm);
+        setForm(initialJob ?? emptyForm);
         setErrors({});
         onOpenChange(false);
     }
@@ -85,8 +86,12 @@ export function AddJobDialog({
         setErrors((current) => ({ ...current, [key]: undefined }));
     }
 
-    function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
         event.preventDefault();
+
+        if (submitting) {
+            return;
+        }
 
         const nextErrors: Partial<Record<keyof NewJobInput, string>> = {};
 
@@ -102,15 +107,21 @@ export function AddJobDialog({
             return;
         }
 
-        onAdd({
-            ...form,
-            title: form.title.trim(),
-            company: form.company.trim(),
-            location: form.location.trim(),
-            salary: form.salary.trim(),
-            description: form.description.trim(),
-        });
-        close();
+        setSubmitting(true);
+
+        try {
+            await onAdd({
+                ...form,
+                title: form.title.trim(),
+                company: form.company.trim(),
+                location: form.location.trim(),
+                salary: form.salary.trim(),
+                description: form.description.trim(),
+            });
+            // The parent closes the dialog only after the database write succeeds.
+        } finally {
+            setSubmitting(false);
+        }
     }
 
     if (!open) {
@@ -142,10 +153,12 @@ export function AddJobDialog({
                                 id="add-job-title"
                                 className="font-manrope text-base font-semibold text-[#f4f4f5]"
                             >
-                                Post a new job
+                                {mode === "edit" ? "Edit job" : "Post a new job"}
                             </h2>
                             <p className="mt-0.5 font-inter text-xs text-[#7c7f87]">
-                                Publish a role and start receiving applicants.
+                                {mode === "edit"
+                                    ? "Update the details candidates see on this posting."
+                                    : "Publish a role and start receiving applicants."}
                             </p>
                         </div>
                     </div>
@@ -289,10 +302,15 @@ export function AddJobDialog({
                         </button>
                         <button
                             type="submit"
-                            className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#5c53fe] px-4 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#5c53fe] transition-colors hover:bg-[#6d65ff]"
+                            disabled={submitting}
+                            className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[#5c53fe] px-4 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#5c53fe] transition-colors hover:bg-[#6d65ff] disabled:cursor-not-allowed disabled:opacity-60"
                         >
                             <Plus className="size-3.5" />
-                            Publish job
+                            {submitting
+                                ? "Saving..."
+                                : mode === "edit"
+                                  ? "Save changes"
+                                  : "Publish job"}
                         </button>
                     </div>
                 </form>
