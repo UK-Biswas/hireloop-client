@@ -30,6 +30,7 @@ async function requireRecruiter() {
 
 function refreshJobs() {
     revalidatePath(JOBS_PATH);
+    revalidatePath("/dashboard/recruiter/jobs/[id]", "page");
     revalidatePath(RECRUITER_PATH);
 }
 

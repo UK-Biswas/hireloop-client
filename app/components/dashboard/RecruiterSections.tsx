@@ -382,6 +382,14 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-1.5">
+                                        <Link
+                                            href={`/dashboard/recruiter/jobs/${job.id}`}
+                                            aria-label={`View details for ${job.title}`}
+                                            title="View details"
+                                            className="inline-flex size-7 items-center justify-center rounded-md border border-[#5c53fe]/25 bg-[#5c53fe]/10 text-[#a49eff] transition-colors hover:bg-[#5c53fe]/20 hover:text-white"
+                                        >
+                                            <Eye className="size-3.5" />
+                                        </Link>
                                         <button
                                             type="button"
                                             onClick={() => {
