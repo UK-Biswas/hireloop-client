@@ -9,6 +9,7 @@ import {
     CalendarClock,
     CheckCircle2,
     Copy,
+    Eye,
     MapPin,
     Pause,
     Pencil,
@@ -32,6 +33,11 @@ import type { NewJobInput, RecruiterJob } from "@/lib/job-types";
 import { cn } from "@/lib/utils";
 
 import { AddJobDialog } from "./AddJobDialog";
+import { type ApplicantStage } from "./applicants-data";
+import {
+    updateApplicantStage,
+    useRecruiterApplicants,
+} from "./applicants-store";
 import {
     ConfirmDialog,
     EmptyState,
@@ -476,16 +482,7 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
     );
 }
 
-type Applicant = {
-    id: string;
-    name: string;
-    role: string;
-    stage: "New" | "Screening" | "Interview" | "Offer" | "Hired" | "Rejected";
-    applied: string;
-    email: string;
-};
-
-const stageOrder: Applicant["stage"][] = [
+const stageOrder: ApplicantStage[] = [
     "New",
     "Screening",
     "Interview",
@@ -498,7 +495,7 @@ export function RecruiterApplicationsPage({
 }: {
     initialQuery?: string;
 }) {
-    const [applicants, setApplicants] = React.useState<Applicant[]>([]);
+    const applicants = useRecruiterApplicants();
     const [query, setQuery] = React.useState(initialQuery);
     const [stage, setStage] = React.useState("All");
 
@@ -524,31 +521,23 @@ export function RecruiterApplicationsPage({
     }, {});
 
     function advance(id: string) {
-        setApplicants((current) =>
-            current.map((applicant) => {
-                if (applicant.id !== id) {
-                    return applicant;
-                }
+        const applicant = applicants.find((item) => item.id === id);
 
-                const index = stageOrder.indexOf(applicant.stage);
+        if (!applicant) {
+            return;
+        }
 
-                if (index === -1 || index === stageOrder.length - 1) {
-                    return applicant;
-                }
+        const index = stageOrder.indexOf(applicant.stage);
 
-                return { ...applicant, stage: stageOrder[index + 1] };
-            })
-        );
+        if (index === -1 || index === stageOrder.length - 1) {
+            return;
+        }
+
+        updateApplicantStage(id, stageOrder[index + 1]);
     }
 
     function reject(id: string) {
-        setApplicants((current) =>
-            current.map((applicant) =>
-                applicant.id === id
-                    ? { ...applicant, stage: "Rejected" }
-                    : applicant
-            )
-        );
+        updateApplicantStage(id, "Rejected");
     }
 
     return (
@@ -642,6 +631,14 @@ export function RecruiterApplicationsPage({
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                                         <StatusPill status={applicant.stage} />
+                                        <Link
+                                            href={`/dashboard/recruiter/applications/${applicant.id}`}
+                                            aria-label={`View details for ${applicant.name}`}
+                                            title="View details"
+                                            className="inline-flex size-7 items-center justify-center rounded-md border border-[#5c53fe]/25 bg-[#5c53fe]/10 text-[#a49eff] transition-colors hover:bg-[#5c53fe]/20 hover:text-white"
+                                        >
+                                            <Eye className="size-3.5" />
+                                        </Link>
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -722,9 +719,10 @@ export function RecruiterApplicationsPage({
                             )
                             .slice(0, 3)
                             .map((applicant) => (
-                                <div
+                                <Link
                                     key={applicant.id}
-                                    className="flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-[#0f0f11] p-2.5"
+                                    href={`/dashboard/recruiter/applications/${applicant.id}`}
+                                    className="group flex items-center gap-2.5 rounded-lg border border-white/[0.05] bg-[#0f0f11] p-2.5 transition-colors hover:border-[#5c53fe]/30 hover:bg-[#5c53fe]/[0.06]"
                                 >
                                     <InitialsAvatar
                                         name={applicant.name}
@@ -739,7 +737,8 @@ export function RecruiterApplicationsPage({
                                         </p>
                                     </div>
                                     <StatusPill status={applicant.stage} />
-                                </div>
+                                    <Eye className="size-3.5 text-[#7c7f87] transition-colors group-hover:text-[#a49eff]" />
+                                </Link>
                             ))}
                     </Panel>
                 </div>
