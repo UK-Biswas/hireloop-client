@@ -1,5 +1,8 @@
-import { SeekerJobsPage } from "@/app/components/dashboard/SeekerSections";
+import { SeekerJobsPage } from "@/app/components/dashboard/SeekerSections"
+import { fetchSeekerJobs } from "@/lib/jobs-api"
 
-export default function Page() {
-    return <SeekerJobsPage />;
+export default async function Page() {
+  const jobs = await fetchSeekerJobs()
+
+  return <SeekerJobsPage jobs={jobs} />
 }

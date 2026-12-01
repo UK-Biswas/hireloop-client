@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import type { RecruiterJob } from "@/lib/job-types";
 
 import {
     EmptyState,
@@ -582,68 +583,10 @@ export function AdminCompaniesPage() {
     );
 }
 
-type AdminJob = {
-    id: string;
-    title: string;
-    company: string;
-    status: "Active" | "Paused" | "Flagged";
-    applicants: number;
-    posted: string;
-};
+type AdminJobRow = Omit<RecruiterJob, "status"> & { status: string };
 
-const seedAdminJobs: AdminJob[] = [
-    {
-        id: "job-1",
-        title: "Senior Product Designer",
-        company: "Nova Labs",
-        status: "Active",
-        applicants: 32,
-        posted: "2 days ago",
-    },
-    {
-        id: "job-2",
-        title: "Frontend Engineer",
-        company: "Nova Labs",
-        status: "Active",
-        applicants: 48,
-        posted: "5 days ago",
-    },
-    {
-        id: "job-3",
-        title: "Growth Marketing Manager",
-        company: "Nova Labs",
-        status: "Paused",
-        applicants: 21,
-        posted: "1 week ago",
-    },
-    {
-        id: "job-4",
-        title: "Staff Platform Engineer",
-        company: "Vercel",
-        status: "Active",
-        applicants: 86,
-        posted: "1 day ago",
-    },
-    {
-        id: "job-5",
-        title: "Unrealistic Salary Range",
-        company: "Nimbus Cloud",
-        status: "Flagged",
-        applicants: 0,
-        posted: "3 hours ago",
-    },
-    {
-        id: "job-6",
-        title: "Customer Success Lead",
-        company: "Atlas AI",
-        status: "Active",
-        applicants: 12,
-        posted: "2 weeks ago",
-    },
-];
-
-export function AdminJobsPage() {
-    const [jobs, setJobs] = React.useState(seedAdminJobs);
+export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
+    const [jobs, setJobs] = React.useState<AdminJobRow[]>(initialJobs);
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("All");
     const [notice, setNotice] = React.useState<string | null>(null);
@@ -659,7 +602,7 @@ export function AdminJobsPage() {
         return matchesQuery && matchesStatus;
     });
 
-    function setJobStatus(id: string, nextStatus: AdminJob["status"]) {
+    function setJobStatus(id: string, nextStatus: string) {
         const job = jobs.find((item) => item.id === id);
 
         setJobs((current) =>
@@ -739,9 +682,14 @@ export function AdminJobsPage() {
                         value={status}
                         onChange={setStatus}
                         className="sm:w-36"
-                        options={["All", "Active", "Paused", "Flagged"].map(
-                            (value) => ({ value, label: value })
-                        )}
+                        options={[
+                            "All",
+                            "Active",
+                            "Paused",
+                            "Draft",
+                            "Closed",
+                            "Flagged",
+                        ].map((value) => ({ value, label: value }))}
                     />
                 </div>
 

@@ -79,7 +79,7 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
         0
     );
 
-    const statuses = ["All", "Active", "Paused", "Draft"];
+    const statuses = ["All", "Active", "Paused", "Draft", "Closed"];
     const results = jobs.filter((job) => {
         const matchesQuery =
             !query ||

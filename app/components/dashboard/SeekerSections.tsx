@@ -39,8 +39,6 @@ import {
     textareaClass,
 } from "./page-kit";
 import {
-    seekerJobById,
-    seekerJobs,
     removeSavedJob,
     toggleSavedJob,
     useSavedJobIds,
@@ -170,14 +168,14 @@ function JobCard({ job }: { job: SeekerJob }) {
     );
 }
 
-export function SeekerJobsPage() {
+export function SeekerJobsPage({ jobs }: { jobs: SeekerJob[] }) {
     const [query, setQuery] = React.useState("");
     const [workMode, setWorkMode] = React.useState("all");
     const [type, setType] = React.useState("all");
     const savedIds = useSavedJobIds();
     const [savedOnly, setSavedOnly] = React.useState(false);
 
-    const results = seekerJobs.filter((job) => {
+    const results = jobs.filter((job) => {
         const matchesQuery =
             !query ||
             `${job.title} ${job.company} ${job.tags.join(" ")}`
@@ -209,7 +207,7 @@ export function SeekerJobsPage() {
 
             <Panel
                 title="Open roles"
-                description={`${results.length} of ${seekerJobs.length} roles match your filters`}
+                description={`${results.length} of ${jobs.length} roles match your filters`}
                 contentClassName="space-y-4 pt-4"
             >
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -241,6 +239,7 @@ export function SeekerJobsPage() {
                                 { value: "Full-time", label: "Full-time" },
                                 { value: "Part-time", label: "Part-time" },
                                 { value: "Contract", label: "Contract" },
+                                { value: "Internship", label: "Internship" },
                             ]}
                         />
                     </div>
@@ -253,7 +252,7 @@ export function SeekerJobsPage() {
                         {
                             value: "all",
                             label: "All jobs",
-                            count: seekerJobs.length,
+                            count: jobs.length,
                         },
                         {
                             value: "saved",
@@ -295,11 +294,9 @@ export function SeekerJobsPage() {
     );
 }
 
-export function SeekerSavedJobsPage() {
+export function SeekerSavedJobsPage({ jobs }: { jobs: SeekerJob[] }) {
     const savedIds = useSavedJobIds();
-    const savedJobs = savedIds
-        .map((id) => seekerJobById(id))
-        .filter((job): job is SeekerJob => Boolean(job));
+    const savedJobs = jobs.filter((job) => savedIds.includes(job.id));
 
     return (
         <div className="space-y-6">

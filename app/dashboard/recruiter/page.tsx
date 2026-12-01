@@ -1,10 +1,10 @@
-import { RecruiterDashboard } from "@/app/components/dashboard/RecruiterDashboard";
-import { listJobs } from "@/lib/jobs-repository";
+import { RecruiterDashboard } from "@/app/components/dashboard/RecruiterDashboard"
+import { fetchJobs } from "@/lib/jobs-api"
 
 const RecruiterDashboardPage = async () => {
-    const jobs = await listJobs();
+  const jobs = await fetchJobs()
 
-    return <RecruiterDashboard jobs={jobs} />;
-};
+  return <RecruiterDashboard jobs={jobs} />
+}
 
-export default RecruiterDashboardPage;
+export default RecruiterDashboardPage

@@ -1,8 +1,8 @@
-import { RecruiterJobsPage } from "@/app/components/dashboard/RecruiterSections";
-import { listJobs } from "@/lib/jobs-repository";
+import { RecruiterJobsPage } from "@/app/components/dashboard/RecruiterSections"
+import { fetchJobs } from "@/lib/jobs-api"
 
 export default async function Page() {
-    const jobs = await listJobs();
+  const jobs = await fetchJobs()
 
-    return <RecruiterJobsPage jobs={jobs} />;
+  return <RecruiterJobsPage jobs={jobs} />
 }

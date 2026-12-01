@@ -1,4 +1,4 @@
-export const JOB_STATUSES = ["Active", "Paused", "Draft"] as const;
+export const JOB_STATUSES = ["Active", "Paused", "Draft", "Closed"] as const;
 export const EMPLOYMENT_TYPES = [
     "Full-time",
     "Part-time",
@@ -27,3 +27,15 @@ export type RecruiterJob = NewJobInput & {
 };
 
 export type JobPatch = Partial<NewJobInput & { status: JobStatus }>;
+
+export type SeekerJob = {
+    id: string;
+    title: string;
+    company: string;
+    location: string;
+    type: string;
+    workMode: string;
+    salary: string;
+    posted: string;
+    tags: string[];
+};
