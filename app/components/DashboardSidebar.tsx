@@ -9,6 +9,7 @@ import {
     Bookmark,
     Briefcase,
     Building2,
+    Crown,
     FileText,
     LayoutDashboard,
     LogIn,
@@ -70,6 +71,12 @@ export const menuItemsByRole: Record<UserRole, MenuItem[]> = {
             icon: FileText,
         },
         {
+            id: "subscription",
+            name: "Subscription",
+            url: "/dashboard/seeker/subscription",
+            icon: Crown,
+        },
+        {
             id: "billing",
             name: "Billing",
             url: "/dashboard/seeker/billing",
@@ -100,6 +107,12 @@ export const menuItemsByRole: Record<UserRole, MenuItem[]> = {
             name: "Applications",
             url: "/dashboard/recruiter/applications",
             icon: FileText,
+        },
+        {
+            id: "subscription",
+            name: "Subscription",
+            url: "/dashboard/recruiter/subscription",
+            icon: Crown,
         },
         {
             id: "settings",

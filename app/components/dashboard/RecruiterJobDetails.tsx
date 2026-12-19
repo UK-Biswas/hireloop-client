@@ -76,6 +76,8 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
     }
 
     const isActive = job.status === "Active";
+    const awaitingApproval =
+        job.status === "Pending" || job.status === "Flagged";
 
     function toFormValues(value: RecruiterJob): NewJobInput {
         return {
@@ -135,7 +137,7 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
     }
 
     function toggleStatus() {
-        if (!job) {
+        if (!job || awaitingApproval) {
             return Promise.resolve();
         }
 
@@ -143,9 +145,15 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
 
         return runAction(
             () => updateJobAction(job.id, { status: nextStatus }),
-            () => {
+            (updated) => {
                 setNotice(
-                    `${job.title} ${nextStatus === "Active" ? "activated" : "paused"}.`
+                    updated.status === "Pending"
+                        ? `${job.title} submitted for admin approval.`
+                        : `${job.title} ${
+                              updated.status === "Active"
+                                  ? "activated"
+                                  : "paused"
+                          }.`
                 );
                 router.refresh();
             }
@@ -213,7 +221,7 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
                         <button
                             type="button"
                             onClick={toggleStatus}
-                            disabled={pending}
+                            disabled={pending || awaitingApproval}
                             className={primaryButtonClass}
                         >
                             {isActive ? (
@@ -221,10 +229,19 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
                                     <Pause className="size-3.5" />
                                     Pause
                                 </>
+                            ) : awaitingApproval ? (
+                                <>
+                                    <CalendarDays className="size-3.5" />
+                                    {job.status === "Pending"
+                                        ? "Pending approval"
+                                        : "Flagged"}
+                                </>
                             ) : (
                                 <>
                                     <Play className="size-3.5" />
-                                    Activate
+                                    {job.status === "Draft"
+                                        ? "Submit for approval"
+                                        : "Activate"}
                                 </>
                             )}
                         </button>
@@ -252,9 +269,13 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
                             ? "Visible to candidates"
                             : job.status === "Paused"
                               ? "Hidden from candidates"
-                              : job.status === "Draft"
-                                ? "Not published yet"
-                                : "No longer accepting applications"
+                              : job.status === "Pending"
+                                ? "Waiting for admin approval"
+                                : job.status === "Flagged"
+                                  ? "Hidden until reviewed"
+                                  : job.status === "Draft"
+                                    ? "Not published yet"
+                                    : "No longer accepting applications"
                     }
                     icon={CheckCircle2}
                     accent="green"
@@ -389,7 +410,11 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
                             label={
                                 isActive
                                     ? "Live on the job board"
-                                    : "Not visible to candidates"
+                                    : job.status === "Pending"
+                                      ? "Waiting for admin approval"
+                                      : job.status === "Flagged"
+                                        ? "Flagged by admin — hidden from board"
+                                        : "Not visible to candidates"
                             }
                         />
                         <HealthRow
@@ -432,14 +457,28 @@ export function RecruiterJobDetails({ job }: { job: RecruiterJob | null }) {
                         />
                         <ActionRow
                             icon={isActive ? Pause : Play}
-                            label={isActive ? "Pause posting" : "Activate posting"}
+                            label={
+                                isActive
+                                    ? "Pause posting"
+                                    : awaitingApproval
+                                      ? job.status === "Pending"
+                                          ? "Pending admin approval"
+                                          : "Flagged by admin"
+                                      : job.status === "Draft"
+                                        ? "Submit for approval"
+                                        : "Activate posting"
+                            }
                             description={
                                 isActive
                                     ? "Hide this role from candidates"
-                                    : "Make this role visible to candidates"
+                                    : awaitingApproval
+                                      ? "An admin must approve this posting before it goes live"
+                                      : job.status === "Draft"
+                                        ? "Send this draft to admin for review"
+                                        : "Make this role visible to candidates"
                             }
                             onClick={toggleStatus}
-                            disabled={pending}
+                            disabled={pending || awaitingApproval}
                         />
                         <ActionRow
                             icon={Copy}

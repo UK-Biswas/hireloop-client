@@ -45,6 +45,13 @@ import {
     type SeekerJob,
 } from "./seeker-jobs-data";
 import {
+    SEEKER_APPLICATION_STAGES,
+    getApplicationOutcomeSummary,
+    getApplicationScheduleInfo,
+    getUpcomingApplicationEvents,
+    useSeekerApplications,
+} from "./seeker-applications-store";
+import {
     InitialsAvatar,
     PageHeading,
     Panel,
@@ -100,8 +107,6 @@ function SaveJobButton({ job }: { job: SeekerJob }) {
 }
 
 function JobCard({ job }: { job: SeekerJob }) {
-    const [applied, setApplied] = React.useState(false);
-
     return (
         <article className="flex min-w-0 flex-col rounded-xl border border-white/[0.07] bg-[#0f0f11] p-4 transition-colors hover:border-[#5c53fe]/35">
             <div className="flex items-start justify-between gap-3">
@@ -140,29 +145,13 @@ function JobCard({ job }: { job: SeekerJob }) {
                     <Sparkles className="size-3 text-[#a49eff]" />
                     {job.workMode}
                 </span>
-                <button
-                    type="button"
-                    onClick={() => setApplied(true)}
-                    disabled={applied}
-                    className={cn(
-                        "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 font-inter text-[11px] font-semibold transition-colors",
-                        applied
-                            ? "border border-emerald-400/20 bg-emerald-400/10 text-emerald-300"
-                            : "bg-[#5c53fe] text-white hover:bg-[#6d65ff]"
-                    )}
+                <Link
+                    href={`/browse-jobs/${encodeURIComponent(job.id)}/checkout`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#5c53fe] px-3 font-inter text-[11px] font-semibold text-white transition-colors hover:bg-[#6d65ff]"
                 >
-                    {applied ? (
-                        <>
-                            <CheckCircle2 className="size-3" />
-                            Applied
-                        </>
-                    ) : (
-                        <>
-                            Apply now
-                            <ArrowUpRight className="size-3" />
-                        </>
-                    )}
-                </button>
+                    Apply now
+                    <ArrowUpRight className="size-3" />
+                </Link>
             </div>
         </article>
     );
@@ -409,98 +398,20 @@ export function SeekerSavedJobsPage({ jobs }: { jobs: SeekerJob[] }) {
     );
 }
 
-type SeekerApplication = {
-    id: string;
-    company: string;
-    role: string;
-    location: string;
-    applied: string;
-    status: string;
-};
-
-const seekerApplications: SeekerApplication[] = [
-    {
-        id: "app-1",
-        company: "Linear",
-        role: "Senior Product Designer",
-        location: "Remote",
-        applied: "Mar 12",
-        status: "In review",
-    },
-    {
-        id: "app-2",
-        company: "Vercel",
-        role: "Frontend Engineer",
-        location: "New York, NY",
-        applied: "Mar 10",
-        status: "Interview",
-    },
-    {
-        id: "app-3",
-        company: "Stripe",
-        role: "Product Designer",
-        location: "Austin, TX",
-        applied: "Mar 8",
-        status: "Screening",
-    },
-    {
-        id: "app-4",
-        company: "Notion",
-        role: "Design Systems Lead",
-        location: "Remote",
-        applied: "Mar 5",
-        status: "Applied",
-    },
-    {
-        id: "app-5",
-        company: "Figma",
-        role: "UX Researcher",
-        location: "San Francisco, CA",
-        applied: "Feb 28",
-        status: "Rejected",
-    },
-    {
-        id: "app-6",
-        company: "Airbnb",
-        role: "Senior UX Designer",
-        location: "Remote",
-        applied: "Feb 24",
-        status: "Interview",
-    },
-    {
-        id: "app-7",
-        company: "Loom",
-        role: "Product Designer",
-        location: "Remote",
-        applied: "Feb 20",
-        status: "Screening",
-    },
-    {
-        id: "app-8",
-        company: "Stripe",
-        role: "Design Systems Engineer",
-        location: "Remote",
-        applied: "Feb 16",
-        status: "In review",
-    },
-];
-
-const pipelineStages = [
-    { stage: "Applied", count: 24, percent: 100 },
-    { stage: "Screening", count: 9, percent: 38 },
-    { stage: "Interview", count: 3, percent: 13 },
-    { stage: "Offer", count: 1, percent: 4 },
-];
+const seekerStatuses = ["All", ...SEEKER_APPLICATION_STAGES] as const;
 
 export function SeekerApplicationsPage() {
+    const { data: session, isPending: sessionLoading } = useSession();
+    const userId = session?.user?.id ?? null;
+    const { applications, loading, error } = useSeekerApplications(userId);
+    const isLoading = sessionLoading || loading;
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("All");
 
-    const statuses = ["All", "Applied", "Screening", "Interview", "In review", "Rejected"];
-    const results = seekerApplications.filter((application) => {
+    const results = applications.filter((application) => {
         const matchesQuery =
             !query ||
-            `${application.company} ${application.role}`
+            `${application.company} ${application.role} ${application.location}`
                 .toLowerCase()
                 .includes(query.toLowerCase());
         const matchesStatus =
@@ -508,6 +419,31 @@ export function SeekerApplicationsPage() {
 
         return matchesQuery && matchesStatus;
     });
+
+    const counts = SEEKER_APPLICATION_STAGES.reduce<Record<string, number>>(
+        (acc, stage) => {
+            acc[stage] = applications.filter(
+                (application) => application.status === stage
+            ).length;
+            return acc;
+        },
+        {}
+    );
+
+    const interviewCount = counts.Interview ?? 0;
+    const offerCount = counts.Offer ?? 0;
+    const hiredCount = counts.Hired ?? 0;
+    const awaitingCount = counts.Applied ?? 0;
+    const respondedCount = applications.length - awaitingCount;
+    const responseRate =
+        applications.length > 0
+            ? Math.round((respondedCount / applications.length) * 100)
+            : 0;
+
+    const events = getUpcomingApplicationEvents(applications);
+    const nextInterview = events.find(
+        (event) => event.label === "Interview"
+    );
 
     return (
         <div className="space-y-6">
@@ -529,23 +465,34 @@ export function SeekerApplicationsPage() {
             <div className="grid gap-4 sm:grid-cols-3">
                 <StatCard
                     label="Total applications"
-                    value={String(seekerApplications.length)}
-                    detail="6 awaiting response"
-                    trend={{ value: "+2 this week", direction: "up" }}
+                    value={isLoading ? "—" : String(applications.length)}
+                    detail={
+                        applications.length > 0
+                            ? `${awaitingCount} awaiting response`
+                            : "Start applying to roles"
+                    }
                     icon={Send}
                     accent="purple"
                 />
                 <StatCard
                     label="Interviews"
-                    value="3"
-                    detail="Next on Thu, 2:00 PM"
+                    value={isLoading ? "—" : String(interviewCount)}
+                    detail={
+                        nextInterview
+                            ? `Next: ${nextInterview.formatted}`
+                            : "No interviews scheduled"
+                    }
                     icon={CalendarCheck}
                     accent="green"
                 />
                 <StatCard
-                    label="Response rate"
-                    value="68%"
-                    detail="Above average"
+                    label="Offers & hires"
+                    value={
+                        isLoading
+                            ? "—"
+                            : String(offerCount + hiredCount)
+                    }
+                    detail={`Offers ${offerCount} · Hired ${hiredCount} · ${responseRate}% responded`}
                     icon={FileText}
                     accent="blue"
                 />
@@ -554,66 +501,123 @@ export function SeekerApplicationsPage() {
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_280px]">
                 <Panel
                     title="All applications"
-                    description={`${results.length} of ${seekerApplications.length} shown`}
+                    description={`${results.length} of ${applications.length} shown`}
                     contentClassName="space-y-4 pt-4"
                 >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <SearchField
                             value={query}
                             onChange={setQuery}
-                            placeholder="Search company or role..."
+                            placeholder="Search company, role or location..."
                         />
                         <FilterSelect
                             label="Application status"
                             value={status}
                             onChange={setStatus}
                             className="sm:w-40"
-                            options={statuses.map((value) => ({
+                            options={seekerStatuses.map((value) => ({
                                 value,
                                 label: value,
                             }))}
                         />
                     </div>
 
-                    {results.length === 0 ? (
+                    {isLoading ? (
                         <EmptyState
                             icon={FileText}
-                            title="No applications found"
-                            description="Try a different search term or status filter."
+                            title="Loading applications"
+                            description="Fetching your latest application status."
+                        />
+                    ) : error && applications.length === 0 ? (
+                        <EmptyState
+                            icon={FileText}
+                            title="Could not load applications"
+                            description={error}
+                        />
+                    ) : results.length === 0 ? (
+                        <EmptyState
+                            icon={FileText}
+                            title={
+                                applications.length === 0
+                                    ? "No applications yet"
+                                    : "No applications found"
+                            }
+                            description={
+                                applications.length === 0
+                                    ? "Apply to a role and its status will appear here."
+                                    : "Try a different search term or status filter."
+                            }
+                            action={
+                                applications.length === 0 ? (
+                                    <Link
+                                        href="/dashboard/seeker/jobs"
+                                        className={primaryButtonClass}
+                                    >
+                                        <Send className="size-3.5" />
+                                        Browse jobs
+                                    </Link>
+                                ) : undefined
+                            }
                         />
                     ) : (
                         <TableShell>
                             <TableHead>
-                                <span>Company</span>
-                                <span>Role</span>
-                                <span>Applied</span>
-                                <span>Status</span>
+                                <span className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_110px_100px_190px] gap-3">
+                                    <span>Company</span>
+                                    <span>Role</span>
+                                    <span>Applied</span>
+                                    <span>Status</span>
+                                    <span>Schedule</span>
+                                </span>
                             </TableHead>
-                            {results.map((application) => (
-                                <TableRow key={application.id}>
-                                    <span className="flex min-w-0 items-center gap-2.5">
-                                        <InitialsAvatar
-                                            name={application.company}
-                                            className="size-7 text-[10px]"
-                                        />
-                                        <span className="min-w-0">
-                                            <span className="block truncate font-medium text-[#f4f4f5]">
-                                                {application.company}
+                            {results.map((application) => {
+                                const scheduleInfo =
+                                    getApplicationScheduleInfo(application);
+                                const outcomeSummary =
+                                    getApplicationOutcomeSummary(application);
+
+                                return (
+                                    <TableRow key={application.id}>
+                                        <span className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_110px_100px_190px] gap-3">
+                                            <span className="flex min-w-0 items-center gap-2.5">
+                                                <InitialsAvatar
+                                                    name={application.company}
+                                                    className="size-7 text-[10px]"
+                                                />
+                                                <span className="min-w-0">
+                                                    <span className="block truncate font-medium text-[#f4f4f5]">
+                                                        {application.company}
+                                                    </span>
+                                                    <span className="block truncate font-inter text-[10px] text-[#7c7f87]">
+                                                        {application.location}
+                                                    </span>
+                                                </span>
                                             </span>
-                                            <span className="block truncate font-inter text-[10px] text-[#7c7f87]">
-                                                {application.location}
+                                            <span className="truncate text-[#a1a4aa]">
+                                                {application.role}
+                                            </span>
+                                            <span className="text-[#7c7f87]">
+                                                {application.applied}
+                                            </span>
+                                            <StatusPill
+                                                status={application.status}
+                                            />
+                                            <span className="min-w-0">
+                                                <span className="block truncate text-[11px] text-[#a1a4aa]">
+                                                    {scheduleInfo
+                                                        ? `${scheduleInfo.label}: ${scheduleInfo.formatted}`
+                                                        : "—"}
+                                                </span>
+                                                {outcomeSummary ? (
+                                                    <span className="block truncate font-inter text-[10px] text-[#7c7f87]">
+                                                        {outcomeSummary}
+                                                    </span>
+                                                ) : null}
                                             </span>
                                         </span>
-                                    </span>
-                                    <span className="truncate text-[#a1a4aa]">
-                                        {application.role}
-                                    </span>
-                                    <span className="text-[#7c7f87]">
-                                        {application.applied}
-                                    </span>
-                                    <StatusPill status={application.status} />
-                                </TableRow>
-                            ))}
+                                    </TableRow>
+                                );
+                            })}
                         </TableShell>
                     )}
                 </Panel>
@@ -624,35 +628,82 @@ export function SeekerApplicationsPage() {
                         description="Where you stand overall"
                         contentClassName="space-y-4 pt-4"
                     >
-                        {pipelineStages.map((stage) => (
-                            <div key={stage.stage}>
-                                <div className="mb-1.5 flex items-center justify-between font-inter text-xs">
-                                    <span className="text-[#a1a4aa]">
-                                        {stage.stage}
-                                    </span>
-                                    <span className="font-semibold text-[#f4f4f5]">
-                                        {stage.count}
-                                    </span>
+                        {SEEKER_APPLICATION_STAGES.map((stage) => {
+                            const count = counts[stage] ?? 0;
+                            const percent =
+                                (count / Math.max(applications.length, 1)) *
+                                100;
+
+                            return (
+                                <div key={stage}>
+                                    <div className="mb-1.5 flex items-center justify-between font-inter text-xs">
+                                        <span className="text-[#a1a4aa]">
+                                            {stage}
+                                        </span>
+                                        <span className="font-semibold text-[#f4f4f5]">
+                                            {count}
+                                        </span>
+                                    </div>
+                                    <ProgressBar value={percent} />
                                 </div>
-                                <ProgressBar value={stage.percent} />
-                            </div>
-                        ))}
+                            );
+                        })}
                     </Panel>
 
                     <Panel
                         title="Next step"
-                        description="Keep momentum going"
+                        description="Your scheduled interviews & offers"
                         contentClassName="pt-4"
                     >
-                        <div className="rounded-lg border border-[#5c53fe]/20 bg-[#5c53fe]/[0.07] p-3">
-                            <p className="font-inter text-xs font-semibold text-[#c7c3ff]">
-                                Prepare for your Vercel interview
-                            </p>
-                            <p className="mt-1 font-inter text-[11px] leading-relaxed text-[#9a94d8]">
-                                Thursday at 2:00 PM with the frontend platform
-                                team. Review your Next.js case study.
-                            </p>
-                        </div>
+                        {events.length === 0 ? (
+                            <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+                                <p className="font-inter text-xs font-semibold text-[#f4f4f5]">
+                                    Nothing scheduled yet
+                                </p>
+                                <p className="mt-1 font-inter text-[11px] leading-relaxed text-[#7c7f87]">
+                                    When a recruiter sets an interview, offer
+                                    or hiring time, it will appear here.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-2.5">
+                                {events.slice(0, 3).map((event) => {
+                                    const outcomeSummary =
+                                        getApplicationOutcomeSummary(
+                                            event.application
+                                        );
+
+                                    return (
+                                        <div
+                                            key={`${event.application.id}-${event.label}-${event.date.toISOString()}`}
+                                            className="rounded-lg border border-[#5c53fe]/20 bg-[#5c53fe]/[0.07] p-3"
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <p className="min-w-0 font-inter text-xs font-semibold text-[#c7c3ff]">
+                                                    {event.label} ·{" "}
+                                                    {event.application.role}
+                                                </p>
+                                                <StatusPill
+                                                    status={
+                                                        event.application
+                                                            .status
+                                                    }
+                                                />
+                                            </div>
+                                            <p className="mt-1 font-inter text-[11px] leading-relaxed text-[#9a94d8]">
+                                                {event.application.company} —{" "}
+                                                {event.formatted}
+                                            </p>
+                                            {outcomeSummary ? (
+                                                <p className="mt-1 font-inter text-[10px] leading-relaxed text-[#9a94d8]">
+                                                    {outcomeSummary}
+                                                </p>
+                                            ) : null}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
                         <Link
                             href="/dashboard/seeker/settings"
                             className="mt-3 inline-flex items-center gap-1 font-inter text-[11px] font-semibold text-[#a49eff] transition-colors hover:text-white"
@@ -740,17 +791,9 @@ export function SeekerBillingPage() {
                     </div>
 
                     <div className="mt-4 flex flex-wrap gap-2">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setNotice(
-                                    "Plan management is handled by support in this preview."
-                                )
-                            }
-                            className={primaryButtonClass}
-                        >
+                        <Link href="/checkout" className={primaryButtonClass}>
                             Manage plan
-                        </button>
+                        </Link>
                         <button
                             type="button"
                             onClick={() =>

@@ -2,11 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
     ArrowUpRight,
     Banknote,
     BriefcaseBusiness,
     CalendarClock,
+    Crown,
     MapPin,
     Plus,
     Sparkles,
@@ -16,13 +18,24 @@ import {
 
 import { createJobAction } from "@/lib/actions/job";
 import type { NewJobInput, RecruiterJob } from "@/lib/job-types";
+import {
+    PremiumRequiredError,
+    type JobPostingUsage,
+} from "@/lib/jobs-api";
 import { cn } from "@/lib/utils";
 
 import { AddJobDialog } from "./AddJobDialog";
 import { EmptyState, Toast } from "./page-kit";
 import { PageHeading, Panel, StatCard, StatusPill } from "./ui";
 
-export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
+export function RecruiterDashboard({
+    jobs,
+    usage = null,
+}: {
+    jobs: RecruiterJob[];
+    usage?: JobPostingUsage | null;
+}) {
+    const router = useRouter();
     const [isDialogOpen, setIsDialogOpen] = React.useState(false);
     const [justAdded, setJustAdded] = React.useState<string | null>(null);
     const [notice, setNotice] = React.useState<string | null>(null);
@@ -33,6 +46,8 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
         (total, job) => total + job.applicants,
         0
     );
+    const limitReached = Boolean(usage && !usage.canPost);
+    const remainingPosts = usage?.remaining ?? null;
 
     async function handleAddJob(input: NewJobInput) {
         if (pending) {
@@ -46,11 +61,14 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
             setJustAdded(job.id);
             setNotice(`${job.title} published.`);
             setIsDialogOpen(false);
+            router.refresh();
         } catch (error) {
             setNotice(
-                error instanceof Error
-                    ? error.message
-                    : "Unable to publish the job. Please try again."
+                error instanceof PremiumRequiredError
+                    ? `${error.message} Upgrade to Premium to keep posting.`
+                    : error instanceof Error
+                      ? error.message
+                      : "Unable to publish the job. Please try again."
             );
             setIsDialogOpen(false);
         } finally {
@@ -60,24 +78,64 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
 
     return (
         <div className="space-y-6">
-            <Toast message={notice} />
-
             <PageHeading
                 eyebrow="Recruiter"
                 title="Hiring dashboard"
                 description="Manage your open roles, keep candidates moving, and spot where to focus next."
                 action={
-                    <button
-                        type="button"
-                        onClick={() => setIsDialogOpen(true)}
-                        disabled={pending}
-                        className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#5c53fe] px-3.5 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#5c53fe] transition-colors hover:bg-[#6d65ff] disabled:opacity-60"
-                    >
-                        <Plus className="size-3.5" />
-                        Add job
-                    </button>
+                    limitReached ? (
+                        <Link
+                            href="/upgrade?for=recruiter"
+                            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#dc02ce] px-3.5 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#dc02ce] transition-colors hover:bg-[#ef2ae0]"
+                        >
+                            <Crown className="size-3.5" />
+                            Upgrade to post more
+                        </Link>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setIsDialogOpen(true)}
+                            disabled={pending}
+                            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#5c53fe] px-3.5 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#5c53fe] transition-colors hover:bg-[#6d65ff] disabled:opacity-60"
+                        >
+                            <Plus className="size-3.5" />
+                            Add job
+                        </button>
+                    )
                 }
             />
+
+            <Toast message={notice} />
+
+            {usage && !usage.isPremium ? (
+                <div
+                    className={cn(
+                        "flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between",
+                        limitReached
+                            ? "border-[#dc02ce]/30 bg-[#dc02ce]/[0.08]"
+                            : "border-white/[0.07] bg-[#141416]"
+                    )}
+                >
+                    <div className="min-w-0">
+                        <p className="font-inter text-xs font-semibold text-[#f4f4f5]">
+                            {limitReached
+                                ? "You have used all 3 free job posts"
+                                : `${remainingPosts} free job post${remainingPosts === 1 ? "" : "s"} left`}
+                        </p>
+                        <p className="mt-1 font-inter text-[11px] text-[#a1a4aa]">
+                            {usage.used} of {usage.limit} free postings used.
+                            Premium unlocks unlimited job postings.
+                        </p>
+                    </div>
+                    <Link
+                        href="/upgrade?for=recruiter"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#dc02ce]/30 bg-[#dc02ce]/15 px-3 font-inter text-[11px] font-semibold text-[#f0a6ef] transition-colors hover:bg-[#dc02ce]/25 hover:text-white"
+                    >
+                        <Crown className="size-3.5" />
+                        Upgrade to Premium
+                    </Link>
+                </div>
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
@@ -102,9 +160,17 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
                     accent="blue"
                 />
                 <StatCard
-                    label="Hires this month"
-                    value="—"
-                    detail="No completed hires yet"
+                    label="Free posts left"
+                    value={
+                        usage?.isPremium
+                            ? "Unlimited"
+                            : String(remainingPosts ?? 0)
+                    }
+                    detail={
+                        usage?.isPremium
+                            ? "Premium plan active"
+                            : `${usage?.used ?? 0} of ${usage?.limit ?? 3} used`
+                    }
                     icon={UserRoundCheck}
                     accent="green"
                 />
@@ -125,6 +191,27 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
                     }
                     contentClassName="p-0 pt-4"
                 >
+                    {jobs.length === 0 ? (
+                        <div className="px-5 pb-5">
+                            <EmptyState
+                                icon={BriefcaseBusiness}
+                                title="No job postings yet"
+                                description="Create your first posting to start receiving applicants."
+                                action={
+                                    limitReached ? undefined : (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsDialogOpen(true)}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#5c53fe] px-3 font-inter text-[11px] font-semibold text-white transition-colors hover:bg-[#6d65ff]"
+                                        >
+                                            <Plus className="size-3.5" />
+                                            Add job
+                                        </button>
+                                    )
+                                }
+                            />
+                        </div>
+                    ) : (
                     <div className="divide-y divide-white/[0.05]">
                         {jobs.map((job) => (
                             <div
@@ -194,16 +281,27 @@ export function RecruiterDashboard({ jobs }: { jobs: RecruiterJob[] }) {
                             </div>
                         ))}
                     </div>
+                    )}
 
                     <div className="border-t border-white/[0.06] px-5 py-3">
-                        <button
-                            type="button"
-                            onClick={() => setIsDialogOpen(true)}
-                            className="inline-flex items-center gap-1.5 font-inter text-[11px] font-semibold text-[#a49eff] transition-colors hover:text-white"
-                        >
-                            <Plus className="size-3" />
-                            Add another job
-                        </button>
+                        {limitReached ? (
+                            <Link
+                                href="/upgrade?for=recruiter"
+                                className="inline-flex items-center gap-1.5 font-inter text-[11px] font-semibold text-[#f0a6ef] transition-colors hover:text-white"
+                            >
+                                <Crown className="size-3" />
+                                Upgrade to post more
+                            </Link>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setIsDialogOpen(true)}
+                                className="inline-flex items-center gap-1.5 font-inter text-[11px] font-semibold text-[#a49eff] transition-colors hover:text-white"
+                            >
+                                <Plus className="size-3" />
+                                Add another job
+                            </button>
+                        )}
                     </div>
                 </Panel>
 

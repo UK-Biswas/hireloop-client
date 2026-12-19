@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
     ArrowRight,
     Banknote,
@@ -9,6 +10,7 @@ import {
     CalendarClock,
     CheckCircle2,
     Copy,
+    Crown,
     Eye,
     MapPin,
     Pause,
@@ -29,14 +31,22 @@ import {
     updateJobAction,
 } from "@/lib/actions/job";
 import { useSession } from "@/lib/auth-client";
+import type { ApplicationScheduleKey } from "@/lib/applications-api";
 import type { NewJobInput, RecruiterJob } from "@/lib/job-types";
+import {
+    PremiumRequiredError,
+    type JobPostingUsage,
+} from "@/lib/jobs-api";
 import { cn } from "@/lib/utils";
 
 import { AddJobDialog } from "./AddJobDialog";
-import { type ApplicantStage } from "./applicants-data";
+import {
+    type ApplicantStage,
+    type RecruiterApplicant,
+} from "./applicants-data";
 import {
     updateApplicantStage,
-    useRecruiterApplicants,
+    useRecruiterApplications,
 } from "./applicants-store";
 import {
     ConfirmDialog,
@@ -62,7 +72,14 @@ import {
     StatusPill,
 } from "./ui";
 
-export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
+export function RecruiterJobsPage({
+    jobs,
+    usage = null,
+}: {
+    jobs: RecruiterJob[];
+    usage?: JobPostingUsage | null;
+}) {
+    const router = useRouter();
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("All");
     const [isDialogOpen, setIsDialogOpen] = React.useState(false);
@@ -77,7 +94,11 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
     const [notice, setNotice] = React.useState<string | null>(null);
     const [pending, setPending] = React.useState(false);
 
+    const limitReached = Boolean(usage && !usage.canPost);
+    const remainingPosts = usage?.remaining ?? null;
+
     const activeJobs = jobs.filter((job) => job.status === "Active").length;
+    const pendingJobs = jobs.filter((job) => job.status === "Pending").length;
     const pausedJobs = jobs.filter((job) => job.status === "Paused").length;
     const draftJobs = jobs.filter((job) => job.status === "Draft").length;
     const totalApplicants = jobs.reduce(
@@ -85,7 +106,15 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
         0
     );
 
-    const statuses = ["All", "Active", "Paused", "Draft", "Closed"];
+    const statuses = [
+        "All",
+        "Active",
+        "Pending",
+        "Paused",
+        "Draft",
+        "Closed",
+        "Flagged",
+    ];
     const results = jobs.filter((job) => {
         const matchesQuery =
             !query ||
@@ -110,11 +139,14 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
         try {
             const result = await action();
             onSuccess(result);
+            router.refresh();
         } catch (error) {
             setNotice(
-                error instanceof Error
-                    ? error.message
-                    : "Unable to save changes. Please try again."
+                error instanceof PremiumRequiredError
+                    ? `${error.message} Upgrade to Premium to keep posting.`
+                    : error instanceof Error
+                      ? error.message
+                      : "Unable to save changes. Please try again."
             );
             // Close dialogs so the message above is visible after a failure.
             setIsDialogOpen(false);
@@ -131,7 +163,11 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
             () => createJobAction(input),
             (job) => {
                 setJustAdded(job.id);
-                setNotice(`${job.title} published.`);
+                setNotice(
+                    job.status === "Pending"
+                        ? `${job.title} submitted for admin approval.`
+                        : `${job.title} published.`
+                );
                 setIsDialogOpen(false);
             }
         );
@@ -160,13 +196,23 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
     }
 
     function toggleStatus(job: RecruiterJob) {
+        if (job.status === "Pending" || job.status === "Flagged") {
+            return Promise.resolve();
+        }
+
         const nextStatus = job.status === "Active" ? "Paused" : "Active";
 
         return runAction(
             () => updateJobAction(job.id, { status: nextStatus }),
-            () => {
+            (updated) => {
                 setNotice(
-                    `${job.title} ${nextStatus === "Active" ? "activated" : "paused"}.`
+                    updated.status === "Pending"
+                        ? `${job.title} submitted for admin approval.`
+                        : `${job.title} ${
+                              updated.status === "Active"
+                                  ? "activated"
+                                  : "paused"
+                          }.`
                 );
             }
         );
@@ -223,19 +269,59 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
                 title="Manage jobs"
                 description="Create new postings, update availability and keep an eye on applicant flow."
                 action={
-                    <button
-                        type="button"
-                        onClick={() => setIsDialogOpen(true)}
-                        disabled={pending}
-                        className={primaryButtonClass}
-                    >
-                        <Plus className="size-3.5" />
-                        Add job
-                    </button>
+                    limitReached ? (
+                        <Link
+                            href="/upgrade?for=recruiter"
+                            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#dc02ce] px-3.5 font-inter text-xs font-semibold text-white shadow-[0_8px_24px_-10px_#dc02ce] transition-colors hover:bg-[#ef2ae0]"
+                        >
+                            <Crown className="size-3.5" />
+                            Upgrade to post more
+                        </Link>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={() => setIsDialogOpen(true)}
+                            disabled={pending}
+                            className={primaryButtonClass}
+                        >
+                            <Plus className="size-3.5" />
+                            Add job
+                        </button>
+                    )
                 }
             />
 
             <Toast message={notice} />
+
+            {usage && !usage.isPremium ? (
+                <div
+                    className={cn(
+                        "flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between",
+                        limitReached
+                            ? "border-[#dc02ce]/30 bg-[#dc02ce]/[0.08]"
+                            : "border-white/[0.07] bg-[#141416]"
+                    )}
+                >
+                    <div className="min-w-0">
+                        <p className="font-inter text-xs font-semibold text-[#f4f4f5]">
+                            {limitReached
+                                ? "You have used all 3 free job posts"
+                                : `${remainingPosts} free job post${remainingPosts === 1 ? "" : "s"} left`}
+                        </p>
+                        <p className="mt-1 font-inter text-[11px] text-[#a1a4aa]">
+                            {usage.used} of {usage.limit} free postings used.
+                            Premium unlocks unlimited job postings.
+                        </p>
+                    </div>
+                    <Link
+                        href="/upgrade?for=recruiter"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[#dc02ce]/30 bg-[#dc02ce]/15 px-3 font-inter text-[11px] font-semibold text-[#f0a6ef] transition-colors hover:bg-[#dc02ce]/25 hover:text-white"
+                    >
+                        <Crown className="size-3.5" />
+                        Upgrade to Premium
+                    </Link>
+                </div>
+            ) : null}
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
@@ -255,14 +341,22 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
                 <StatCard
                     label="Paused jobs"
                     value={String(pausedJobs)}
-                    detail={`${draftJobs} draft${draftJobs === 1 ? "" : "s"} waiting`}
+                    detail={`${pendingJobs} pending · ${draftJobs} draft${draftJobs === 1 ? "" : "s"}`}
                     icon={Pause}
                     accent="blue"
                 />
                 <StatCard
-                    label="Avg. time to hire"
-                    value="—"
-                    detail="No completed hires yet"
+                    label="Free posts left"
+                    value={
+                        usage?.isPremium
+                            ? "Unlimited"
+                            : String(remainingPosts ?? 0)
+                    }
+                    detail={
+                        usage?.isPremium
+                            ? "Premium plan active"
+                            : `${usage?.used ?? 0} of ${usage?.limit ?? 3} used`
+                    }
                     icon={CalendarClock}
                     accent="green"
                 />
@@ -406,13 +500,27 @@ export function RecruiterJobsPage({ jobs }: { jobs: RecruiterJob[] }) {
                                         <button
                                             type="button"
                                             onClick={() => toggleStatus(job)}
-                                            disabled={pending}
+                                            disabled={
+                                                pending ||
+                                                job.status === "Pending" ||
+                                                job.status === "Flagged"
+                                            }
                                             className={cn(
                                                 subtleButtonClass,
                                                 "min-w-[76px]"
                                             )}
                                         >
-                                            {job.status === "Active" ? (
+                                            {job.status === "Pending" ? (
+                                                <>
+                                                    <CalendarClock className="size-3" />
+                                                    Pending
+                                                </>
+                                            ) : job.status === "Flagged" ? (
+                                                <>
+                                                    <Sparkles className="size-3" />
+                                                    Flagged
+                                                </>
+                                            ) : job.status === "Active" ? (
                                                 <>
                                                     <Pause className="size-3" />
                                                     Pause
@@ -498,14 +606,141 @@ const stageOrder: ApplicantStage[] = [
     "Hired",
 ];
 
+const stageScheduleKeys: Record<ApplicantStage, ApplicationScheduleKey | null> =
+    {
+        New: null,
+        Screening: "screening",
+        Interview: "interview",
+        Offer: "offer",
+        Hired: "hired",
+        Rejected: "rejected",
+    };
+
+const scheduleKeyLabels: Record<ApplicationScheduleKey, string> = {
+    screening: "Screening",
+    interview: "Interview",
+    offer: "Offer",
+    hired: "Hiring",
+    rejected: "Rejection",
+};
+
+function getScheduleSummary(applicant: RecruiterApplicant): string | null {
+    const key = stageScheduleKeys[applicant.stage];
+
+    if (!key) {
+        return null;
+    }
+
+    const value = applicant.schedule?.[key];
+
+    if (!value) {
+        return null;
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    const formatted = date.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+    });
+
+    return `${scheduleKeyLabels[key]} set for ${formatted}`;
+}
+
+function getStageOutcomeKey(stage: ApplicantStage) {
+    if (stage === "Screening") {
+        return "screening" as const;
+    }
+
+    if (stage === "Interview") {
+        return "interview" as const;
+    }
+
+    if (stage === "Offer") {
+        return "offer" as const;
+    }
+
+    return null;
+}
+
+function stageReadyToAdvance(applicant: RecruiterApplicant) {
+    const key = getStageOutcomeKey(applicant.stage);
+
+    if (!key) {
+        return true;
+    }
+
+    return applicant.outcomes?.[key]?.passed === "passed";
+}
+
+function getOutcomeSummary(applicant: RecruiterApplicant) {
+    const key = getStageOutcomeKey(applicant.stage);
+
+    if (!key) {
+        return null;
+    }
+
+    const outcome = applicant.outcomes?.[key];
+
+    if (!outcome) {
+        return null;
+    }
+
+    const parts: string[] = [];
+
+    if (
+        key !== "offer" &&
+        outcome.attended &&
+        outcome.attended !== "pending"
+    ) {
+        parts.push(
+            outcome.attended === "attended" ? "Attended" : "No-show"
+        );
+    }
+
+    if (outcome.passed && outcome.passed !== "pending") {
+        if (key === "offer") {
+            parts.push(
+                outcome.passed === "passed"
+                    ? "Offer accepted"
+                    : "Offer declined"
+            );
+        } else {
+            parts.push(
+                outcome.passed === "passed" ? "Passed" : "Failed"
+            );
+        }
+    }
+
+    return parts.length > 0
+        ? `${scheduleKeyLabels[key]}: ${parts.join(" · ")}`
+        : null;
+}
+
 export function RecruiterApplicationsPage({
     initialQuery = "",
 }: {
     initialQuery?: string;
 }) {
-    const applicants = useRecruiterApplicants();
+    const { data: session, isPending: sessionLoading } = useSession();
+    const recruiterId = session?.user?.id ?? null;
+    const {
+        applicants,
+        loading,
+        error,
+        refresh,
+    } = useRecruiterApplications(recruiterId);
+    const isLoading = sessionLoading || loading;
     const [query, setQuery] = React.useState(initialQuery);
     const [stage, setStage] = React.useState("All");
+    const [pendingId, setPendingId] = React.useState<string | null>(null);
+    const [notice, setNotice] = React.useState<string | null>(null);
 
     const stages = ["All", ...stageOrder, "Rejected"] as const;
     const results = applicants.filter((applicant) => {
@@ -528,6 +763,28 @@ export function RecruiterApplicationsPage({
         return acc;
     }, {});
 
+    async function changeStage(id: string, next: ApplicantStage) {
+        if (!recruiterId || pendingId) {
+            return;
+        }
+
+        setPendingId(id);
+        setNotice(null);
+
+        try {
+            await updateApplicantStage(id, next, recruiterId);
+            await refresh();
+        } catch (err) {
+            setNotice(
+                err instanceof Error
+                    ? err.message
+                    : "Unable to update the application."
+            );
+        } finally {
+            setPendingId(null);
+        }
+    }
+
     function advance(id: string) {
         const applicant = applicants.find((item) => item.id === id);
 
@@ -541,11 +798,18 @@ export function RecruiterApplicationsPage({
             return;
         }
 
-        updateApplicantStage(id, stageOrder[index + 1]);
+        if (!stageReadyToAdvance(applicant)) {
+            setNotice(
+                `${applicant.name} must be marked as passed before moving to ${stageOrder[index + 1]}.`
+            );
+            return;
+        }
+
+        void changeStage(id, stageOrder[index + 1]);
     }
 
     function reject(id: string) {
-        updateApplicantStage(id, "Rejected");
+        void changeStage(id, "Rejected");
     }
 
     return (
@@ -556,31 +820,33 @@ export function RecruiterApplicationsPage({
                 description="Move candidates through your pipeline and keep every conversation on track."
             />
 
+            <Toast message={notice} />
+
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
                     label="Total applicants"
-                    value={String(applicants.length)}
+                    value={isLoading ? "—" : String(applicants.length)}
                     detail="Across all open roles"
                     icon={Users}
                     accent="purple"
                 />
                 <StatCard
                     label="In interview"
-                    value={String(counts.Interview ?? 0)}
+                    value={isLoading ? "—" : String(counts.Interview ?? 0)}
                     detail="No interviews scheduled"
                     icon={CalendarClock}
                     accent="blue"
                 />
                 <StatCard
                     label="Offers out"
-                    value={String(counts.Offer ?? 0)}
+                    value={isLoading ? "—" : String(counts.Offer ?? 0)}
                     detail="Awaiting candidate response"
                     icon={CheckCircle2}
                     accent="pink"
                 />
                 <StatCard
                     label="Hired"
-                    value={String(counts.Hired ?? 0)}
+                    value={isLoading ? "—" : String(counts.Hired ?? 0)}
                     detail="This month"
                     icon={UserRoundCheck}
                     accent="green"
@@ -609,15 +875,41 @@ export function RecruiterApplicationsPage({
                         }))}
                     />
 
-                    {results.length === 0 ? (
+                    {isLoading ? (
                         <EmptyState
                             icon={Users}
-                            title="No candidates match"
-                            description="Try another name, role or pipeline stage."
+                            title="Loading candidates"
+                            description="Fetching applications for your job postings."
+                        />
+                    ) : error ? (
+                        <EmptyState
+                            icon={Users}
+                            title="Could not load candidates"
+                            description={error}
+                        />
+                    ) : results.length === 0 ? (
+                        <EmptyState
+                            icon={Users}
+                            title={
+                                applicants.length === 0
+                                    ? "No applications yet"
+                                    : "No candidates match"
+                            }
+                            description={
+                                applicants.length === 0
+                                    ? "Once a seeker applies to one of your jobs, they will show up here."
+                                    : "Try another name, role or pipeline stage."
+                            }
                         />
                     ) : (
                         <div className="space-y-3">
-                            {results.map((applicant) => (
+                            {results.map((applicant) => {
+                                const scheduleSummary =
+                                    getScheduleSummary(applicant);
+                                const outcomeSummary =
+                                    getOutcomeSummary(applicant);
+
+                                return (
                                 <article
                                     key={applicant.id}
                                     className="flex flex-col gap-3 rounded-lg border border-white/[0.06] bg-[#0f0f11] p-3.5 sm:flex-row sm:items-center sm:justify-between"
@@ -635,6 +927,16 @@ export function RecruiterApplicationsPage({
                                                 {applicant.role} · applied{" "}
                                                 {applicant.applied}
                                             </p>
+                                            {scheduleSummary ? (
+                                                <p className="truncate font-inter text-[10px] font-medium text-[#a49eff]">
+                                                    {scheduleSummary}
+                                                </p>
+                                            ) : null}
+                                            {outcomeSummary ? (
+                                                <p className="truncate font-inter text-[10px] text-[#7c7f87]">
+                                                    {outcomeSummary}
+                                                </p>
+                                            ) : null}
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -653,8 +955,10 @@ export function RecruiterApplicationsPage({
                                                 advance(applicant.id)
                                             }
                                             disabled={
+                                                pendingId === applicant.id ||
                                                 applicant.stage === "Hired" ||
-                                                applicant.stage === "Rejected"
+                                                applicant.stage === "Rejected" ||
+                                                !stageReadyToAdvance(applicant)
                                             }
                                             className={subtleButtonClass}
                                         >
@@ -667,6 +971,7 @@ export function RecruiterApplicationsPage({
                                                 reject(applicant.id)
                                             }
                                             disabled={
+                                                pendingId === applicant.id ||
                                                 applicant.stage === "Rejected"
                                             }
                                             aria-label={`Reject ${applicant.name}`}
@@ -676,7 +981,8 @@ export function RecruiterApplicationsPage({
                                         </button>
                                     </div>
                                 </article>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </Panel>

@@ -7,6 +7,7 @@ import {
 } from "lucide-react"
 
 export type Job = {
+  id: string
   title: string
   description: string
   location: string

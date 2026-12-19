@@ -18,6 +18,11 @@ import {
 
 import { useSession } from "@/lib/auth-client";
 
+import { useSavedJobIds } from "./seeker-jobs-data";
+import {
+    getUpcomingApplicationEvents,
+    useSeekerApplications,
+} from "./seeker-applications-store";
 import {
     InitialsAvatar,
     PageHeading,
@@ -30,78 +35,14 @@ import {
     TableShell,
 } from "./ui";
 
-const statistics = [
-    {
-        label: "Applications sent",
-        value: "24",
-        detail: "6 awaiting response",
-        trend: { value: "+3 this week", direction: "up" as const },
-        icon: Send,
-        accent: "purple" as const,
-    },
-    {
-        label: "Saved jobs",
-        value: "8",
-        detail: "2 closing soon",
-        icon: Bookmark,
-        accent: "pink" as const,
-    },
-    {
-        label: "Profile views",
-        value: "132",
-        detail: "vs. last month",
-        trend: { value: "+12%", direction: "up" as const },
-        icon: Eye,
-        accent: "blue" as const,
-    },
-    {
-        label: "Interviews",
-        value: "3",
-        detail: "Next on Thu, 2:00 PM",
-        icon: CalendarCheck,
-        accent: "green" as const,
-    },
-];
-
-const pipeline = [
-    { stage: "Applied", count: 24, percent: 100 },
-    { stage: "Screening", count: 9, percent: 38 },
-    { stage: "Interview", count: 3, percent: 13 },
-    { stage: "Offer", count: 1, percent: 4 },
-];
-
-const applications = [
-    {
-        company: "Linear",
-        role: "Senior Product Designer",
-        applied: "Mar 12",
-        status: "In review",
-    },
-    {
-        company: "Vercel",
-        role: "Frontend Engineer",
-        applied: "Mar 10",
-        status: "Interview",
-    },
-    {
-        company: "Stripe",
-        role: "Product Designer",
-        applied: "Mar 8",
-        status: "Screening",
-    },
-    {
-        company: "Notion",
-        role: "Design Systems Lead",
-        applied: "Mar 5",
-        status: "Applied",
-    },
-    {
-        company: "Figma",
-        role: "UX Researcher",
-        applied: "Feb 28",
-        status: "Rejected",
-    },
-];
+const pipelineStages = [
+    "Applied",
+    "Screening",
+    "Interview",
+    "Offer",
+    "Hired",
+    "Rejected",
+] as const;
 
 const recommended = [
     {
@@ -136,10 +77,72 @@ const profileTasks = [
 
 export function SeekerDashboard() {
     const { data: session } = useSession();
+    const userId = session?.user?.id ?? null;
+    const { applications, loading: applicationsLoading } =
+        useSeekerApplications(userId);
+    const savedJobIds = useSavedJobIds();
     const firstName =
         session?.user?.name?.trim().split(" ")[0] ||
         session?.user?.email?.split("@")[0] ||
         "";
+
+    const awaitingCount = applications.filter(
+        (application) => application.status === "Applied"
+    ).length;
+    const interviewCount = applications.filter(
+        (application) => application.status === "Interview"
+    ).length;
+    const nextInterview = getUpcomingApplicationEvents(applications).find(
+        (event) => event.label === "Interview"
+    );
+    const statistics = [
+        {
+            label: "Applications sent",
+            value: String(applications.length),
+            detail:
+                applications.length > 0
+                    ? `${awaitingCount} awaiting response`
+                    : "Start applying to roles",
+            icon: Send,
+            accent: "purple" as const,
+        },
+        {
+            label: "Saved jobs",
+            value: String(savedJobIds.length),
+            detail: "Roles you bookmarked",
+            icon: Bookmark,
+            accent: "pink" as const,
+        },
+        {
+            label: "Profile views",
+            value: "132",
+            detail: "vs. last month",
+            trend: { value: "+12%", direction: "up" as const },
+            icon: Eye,
+            accent: "blue" as const,
+        },
+        {
+            label: "Interviews",
+            value: String(interviewCount),
+            detail: nextInterview
+                ? `Next: ${nextInterview.formatted}`
+                : "No interviews scheduled",
+            icon: CalendarCheck,
+            accent: "green" as const,
+        },
+    ];
+    const pipeline = pipelineStages.map((stage) => {
+        const count = applications.filter(
+            (application) => application.status === stage
+        ).length;
+
+        return {
+            stage,
+            count,
+            percent: (count / Math.max(applications.length, 1)) * 100,
+        };
+    });
+    const recentApplications = applications.slice(0, 5);
 
     return (
         <div className="space-y-6">
@@ -179,38 +182,59 @@ export function SeekerDashboard() {
                     }
                     contentClassName="p-0 pt-4"
                 >
-                    <TableShell>
-                        <TableHead>
-                            <span className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_80px_88px] gap-3">
-                                <span>Company</span>
-                                <span>Role</span>
-                                <span>Applied</span>
-                                <span>Status</span>
-                            </span>
-                        </TableHead>
-                        {applications.map((application) => (
-                            <TableRow key={`${application.company}-${application.role}`}>
+                    {applicationsLoading ? (
+                        <p className="px-5 pb-4 font-inter text-xs text-[#7c7f87]">
+                            Loading your applications...
+                        </p>
+                    ) : recentApplications.length === 0 ? (
+                        <div className="px-5 pb-4">
+                            <p className="font-inter text-xs text-[#a1a4aa]">
+                                No applications yet.
+                            </p>
+                            <Link
+                                href="/dashboard/seeker/jobs"
+                                className="mt-2 inline-flex items-center gap-1 font-inter text-[11px] font-semibold text-[#a49eff] transition-colors hover:text-white"
+                            >
+                                Browse jobs
+                                <ArrowUpRight className="size-3" />
+                            </Link>
+                        </div>
+                    ) : (
+                        <TableShell>
+                            <TableHead>
                                 <span className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_80px_88px] gap-3">
-                                    <span className="flex min-w-0 items-center gap-2.5">
-                                        <InitialsAvatar
-                                            name={application.company}
-                                            className="size-7 text-[10px]"
-                                        />
-                                        <span className="truncate font-medium text-[#f4f4f5]">
-                                            {application.company}
-                                        </span>
-                                    </span>
-                                    <span className="truncate text-[#a1a4aa]">
-                                        {application.role}
-                                    </span>
-                                    <span className="text-[#7c7f87]">
-                                        {application.applied}
-                                    </span>
-                                    <StatusPill status={application.status} />
+                                    <span>Company</span>
+                                    <span>Role</span>
+                                    <span>Applied</span>
+                                    <span>Status</span>
                                 </span>
-                            </TableRow>
-                        ))}
-                    </TableShell>
+                            </TableHead>
+                            {recentApplications.map((application) => (
+                                <TableRow key={application.id}>
+                                    <span className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_80px_88px] gap-3">
+                                        <span className="flex min-w-0 items-center gap-2.5">
+                                            <InitialsAvatar
+                                                name={application.company}
+                                                className="size-7 text-[10px]"
+                                            />
+                                            <span className="truncate font-medium text-[#f4f4f5]">
+                                                {application.company}
+                                            </span>
+                                        </span>
+                                        <span className="truncate text-[#a1a4aa]">
+                                            {application.role}
+                                        </span>
+                                        <span className="text-[#7c7f87]">
+                                            {application.applied}
+                                        </span>
+                                        <StatusPill
+                                            status={application.status}
+                                        />
+                                    </span>
+                                </TableRow>
+                            ))}
+                        </TableShell>
+                    )}
                 </Panel>
 
                 <div className="flex flex-col gap-6">

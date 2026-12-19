@@ -1,5 +1,5 @@
 import { RecruiterJobDetails } from "@/app/components/dashboard/RecruiterJobDetails";
-import { fetchJobs } from "@/lib/jobs-api";
+import { getRecruiterDashboardData } from "@/lib/recruiter-jobs";
 
 export default async function Page({
     params,
@@ -7,7 +7,7 @@ export default async function Page({
     params: Promise<{ id: string }>;
 }) {
     const { id } = await params;
-    const jobs = await fetchJobs();
+    const { jobs } = await getRecruiterDashboardData();
     const job = jobs.find((item) => item.id === id) ?? null;
 
     return <RecruiterJobDetails job={job} />;

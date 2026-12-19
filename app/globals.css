@@ -134,6 +134,13 @@
   html {
     @apply font-sans;
     }
+  select {
+    color-scheme: dark;
+  }
+  select option {
+    background-color: #141416;
+    color: #f4f4f5;
+  }
 }
 
 @keyframes globe-drift {

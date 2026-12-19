@@ -1,3 +1,8 @@
+import type {
+    ApplicationSchedule,
+    StageOutcomes,
+} from "@/lib/applications-api";
+
 export const APPLICANT_STAGES = [
     "New",
     "Screening",
@@ -47,6 +52,8 @@ export type RecruiterApplicant = {
     portfolio?: string;
     coverLetter: string;
     timeline: ApplicantTimelineEntry[];
+    schedule?: ApplicationSchedule;
+    outcomes?: StageOutcomes;
 };
 
 export const seedApplicants: RecruiterApplicant[] = [

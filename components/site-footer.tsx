@@ -7,7 +7,7 @@ const footerColumns = [
   {
     title: "Product",
     links: [
-      { label: "Job discovery", href: "/jobs" },
+      { label: "Job discovery", href: "/browse-jobs" },
       { label: "Worker AI", href: "/worker-ai" },
       { label: "Companies", href: "/company" },
       { label: "Salary data", href: "/salary-data" },

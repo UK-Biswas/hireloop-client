@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, ChevronRight, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useSession } from "@/lib/auth-client";
@@ -16,6 +16,8 @@ import {
     menuItemsByRole,
     type UserRole,
 } from "@/app/components/DashboardSidebar";
+
+import { NotificationsMenu } from "./NotificationsMenu";
 
 const roleMeta: Record<
     UserRole,
@@ -141,14 +143,7 @@ export function DashboardTopbar() {
                     />
                 </label>
 
-                <button
-                    type="button"
-                    aria-label="Notifications"
-                    className="relative flex size-8 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.03] text-[#a1a4aa] transition-colors hover:bg-white/[0.06] hover:text-white"
-                >
-                    <Bell className="size-4" />
-                    <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[#dc02ce]" />
-                </button>
+                <NotificationsMenu />
 
                 <div className="flex items-center gap-2 border-l border-white/[0.07] pl-2 sm:pl-3">
                     <UserAvatar

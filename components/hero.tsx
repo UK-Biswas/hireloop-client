@@ -12,9 +12,9 @@ import {
 import { Button } from "@/components/ui/button"
 
 const trendingRoles = [
-  { label: "Product Designer", href: "/jobs?q=product-designer" },
-  { label: "AI Engineering", href: "/jobs?q=ai-engineering" },
-  { label: "Dev-ops Engineer", href: "/jobs?q=devops-engineer" },
+  { label: "Product Designer", href: "/browse-jobs?q=product%20designer" },
+  { label: "AI Engineering", href: "/browse-jobs?q=ai%20engineering" },
+  { label: "DevOps Engineer", href: "/browse-jobs?q=devops%20engineer" },
 ]
 
 const stats = [
@@ -55,7 +55,7 @@ export function Hero() {
 
           <div className="flex w-full flex-col items-center gap-5 sm:gap-6">
             <form
-              action="/jobs"
+              action="/browse-jobs"
               className="flex w-full flex-col gap-2 rounded-2xl border border-white/20 bg-[#101010] p-2 lg:h-16 lg:flex-row lg:items-center lg:gap-6 lg:rounded-2xl lg:px-6 lg:py-2"
             >
               <label className="flex min-w-0 flex-1 items-center gap-2 lg:w-[316px] lg:flex-none">

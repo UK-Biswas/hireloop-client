@@ -1,4 +1,11 @@
-export const JOB_STATUSES = ["Active", "Paused", "Draft", "Closed"] as const;
+export const JOB_STATUSES = [
+    "Active",
+    "Pending",
+    "Paused",
+    "Draft",
+    "Closed",
+    "Flagged",
+] as const;
 export const EMPLOYMENT_TYPES = [
     "Full-time",
     "Part-time",
@@ -17,6 +24,7 @@ export type NewJobInput = {
     workMode: string;
     salary: string;
     description: string;
+    category?: string;
 };
 
 export type RecruiterJob = NewJobInput & {
@@ -24,6 +32,7 @@ export type RecruiterJob = NewJobInput & {
     status: JobStatus;
     applicants: number;
     posted: string;
+    recruiterId?: string;
 };
 
 export type JobPatch = Partial<NewJobInput & { status: JobStatus }>;
@@ -36,6 +45,8 @@ export type SeekerJob = {
     type: string;
     workMode: string;
     salary: string;
+    description: string;
+    category: string;
     posted: string;
     tags: string[];
 };

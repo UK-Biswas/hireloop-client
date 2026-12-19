@@ -1,26 +1,35 @@
-import { connection } from "next/server";
-
 import {
     JOB_STATUSES,
+    type JobPatch,
     type JobStatus,
+    type NewJobInput,
     type RecruiterJob,
     type SeekerJob,
 } from "./job-types";
 
-const FALLBACK_API_BASE_URL = "http://localhost:5000";
+const API_BASE = (
+    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:5000"
+).replace(/\/+$/, "");
 
-function getJobsEndpoint() {
-    const baseUrl = (
-        process.env.NEXT_PUBLIC_API_BASE_URL || FALLBACK_API_BASE_URL
-    ).replace(/\/+$/, "");
+type ApiJob = Partial<RecruiterJob> & { _id?: string; id?: string };
 
-    return `${baseUrl}/jobs`;
-}
+export type JobPostingUsage = {
+    recruiterId: string;
+    isPremium: boolean;
+    used: number;
+    limit: number;
+    remaining: number | null;
+    canPost: boolean;
+};
 
-function asText(value: unknown, fallback = "") {
-    return typeof value === "string" && value.trim().length > 0
-        ? value.trim()
-        : fallback;
+export class PremiumRequiredError extends Error {
+    usage?: JobPostingUsage;
+
+    constructor(message: string, usage?: JobPostingUsage) {
+        super(message);
+        this.name = "PremiumRequiredError";
+        this.usage = usage;
+    }
 }
 
 function asStatus(value: unknown): JobStatus {
@@ -29,84 +38,76 @@ function asStatus(value: unknown): JobStatus {
         : "Active";
 }
 
-function asApplicants(value: unknown) {
-    return typeof value === "number" && Number.isFinite(value)
-        ? Math.max(0, Math.trunc(value))
-        : 0;
-}
-
-function toRecruiterJob(value: unknown): RecruiterJob | null {
-    if (!value || typeof value !== "object") {
-        return null;
-    }
-
-    const record = value as Record<string, unknown>;
-    const id = asText(record._id) || asText(record.id);
-    const title = asText(record.title);
-
-    if (!id || !title) {
-        return null;
-    }
-
+function toRecruiterJob(doc: ApiJob): RecruiterJob {
     return {
-        id,
-        title,
-        company: asText(record.company, "HireLoop"),
-        location: asText(record.location, "Remote"),
-        type: asText(record.type, "Full-time"),
-        workMode: asText(record.workMode, "Remote"),
-        salary: asText(record.salary),
-        description: asText(record.description),
-        status: asStatus(record.status),
-        applicants: asApplicants(record.applicants),
-        posted: asText(record.posted, "Recently"),
+        id: String(doc.id ?? doc._id ?? ""),
+        title: doc.title ?? "",
+        company: doc.company ?? "",
+        location: doc.location ?? "",
+        type: doc.type ?? "",
+        workMode: doc.workMode ?? "",
+        salary: doc.salary ?? "",
+        description: doc.description ?? "",
+        category: doc.category ?? "",
+        status: asStatus(doc.status),
+        applicants:
+            typeof doc.applicants === "number" && Number.isFinite(doc.applicants)
+                ? Math.max(0, Math.trunc(doc.applicants))
+                : 0,
+        posted: doc.posted ?? "Just now",
+        recruiterId: doc.recruiterId,
     };
 }
 
-function getRecords(payload: unknown): unknown[] {
-    if (Array.isArray(payload)) {
-        return payload;
-    }
-
-    if (payload && typeof payload === "object") {
-        const jobs = (payload as { jobs?: unknown }).jobs;
-
-        if (Array.isArray(jobs)) {
-            return jobs;
-        }
-    }
-
-    return [];
-}
-
-/**
- * Loads every job posting from the HireLoop jobs API.
- *
- * The request is intentionally uncached so dashboard lists reflect creates,
- * edits and deletes immediately after a server action revalidates the page.
- */
-export async function fetchJobs(): Promise<RecruiterJob[]> {
-    // Keep the request dynamic instead of prerendering it at build time.
-    await connection();
-
-    const response = await fetch(getJobsEndpoint(), {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(`${API_BASE}${path}`, {
+        ...init,
         cache: "no-store",
         headers: {
-            Accept: "application/json",
+            "Content-Type": "application/json",
+            ...(init?.headers ?? {}),
         },
     });
 
-    if (!response.ok) {
-        throw new Error(
-            `Unable to load jobs from the API (status ${response.status}).`
-        );
+    if (!res.ok) {
+        let message = "Request failed.";
+        let data: { message?: string; usage?: JobPostingUsage } | null = null;
+
+        try {
+            data = await res.json();
+            message = data?.message ?? message;
+        } catch {}
+
+        if (res.status === 403 && data?.usage) {
+            throw new PremiumRequiredError(message, data.usage);
+        }
+
+        throw new Error(message);
     }
 
-    const payload: unknown = await response.json();
+    return res.json() as Promise<T>;
+}
 
-    return getRecords(payload)
-        .map(toRecruiterJob)
-        .filter((job): job is RecruiterJob => job !== null);
+export async function fetchJobs(): Promise<RecruiterJob[]> {
+    const data = await request<ApiJob[]>("/jobs?status=all");
+    return data.map(toRecruiterJob);
+}
+
+export async function fetchJobsForRecruiter(
+    recruiterId: string
+): Promise<RecruiterJob[]> {
+    const data = await request<ApiJob[]>(
+        `/jobs?status=all&recruiterId=${encodeURIComponent(recruiterId)}`
+    );
+    return data.map(toRecruiterJob);
+}
+
+export async function fetchJobPostingUsage(
+    recruiterId: string
+): Promise<JobPostingUsage> {
+    return request<JobPostingUsage>(
+        `/jobs/posting-usage?recruiterId=${encodeURIComponent(recruiterId)}`
+    );
 }
 
 export function toSeekerJob(job: RecruiterJob): SeekerJob {
@@ -118,13 +119,73 @@ export function toSeekerJob(job: RecruiterJob): SeekerJob {
         type: job.type,
         workMode: job.workMode,
         salary: job.salary,
+        description: job.description,
+        category: job.category ?? "",
         posted: job.posted,
         tags: Array.from(new Set([job.type, job.workMode])),
     };
 }
 
 export async function fetchSeekerJobs(): Promise<SeekerJob[]> {
-    const jobs = await fetchJobs();
+    const data = await request<ApiJob[]>("/jobs");
+    return data
+        .map(toRecruiterJob)
+        .filter((job) => job.status === "Active")
+        .map(toSeekerJob);
+}
 
-    return jobs.map(toSeekerJob);
+export async function createJob(
+    input: NewJobInput,
+    recruiterId?: string
+): Promise<RecruiterJob> {
+    const data = await request<ApiJob>("/jobs", {
+        method: "POST",
+        body: JSON.stringify({ ...input, recruiterId }),
+    });
+    return toRecruiterJob(data);
+}
+
+export async function updateJob(
+    id: string,
+    patch: JobPatch
+): Promise<RecruiterJob> {
+    const data = await request<ApiJob>(`/jobs/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify(patch),
+    });
+    return toRecruiterJob(data);
+}
+
+export async function deleteJob(id: string): Promise<boolean> {
+    await request(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+    return true;
+}
+
+export async function moderateJob(
+    id: string,
+    status: "Active" | "Flagged",
+    adminId: string
+): Promise<RecruiterJob> {
+    const data = await request<ApiJob>(
+        `/jobs/${encodeURIComponent(id)}/status`,
+        {
+            method: "PATCH",
+            body: JSON.stringify({ status, adminId }),
+        }
+    );
+    return toRecruiterJob(data);
+}
+
+export async function duplicateJob(
+    id: string,
+    recruiterId?: string
+): Promise<RecruiterJob> {
+    const data = await request<ApiJob>(
+        `/jobs/${encodeURIComponent(id)}/duplicate`,
+        {
+            method: "POST",
+            body: JSON.stringify({ recruiterId }),
+        }
+    );
+    return toRecruiterJob(data);
 }

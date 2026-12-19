@@ -12,6 +12,7 @@ import {
     DollarSign,
     Flag,
     Plus,
+    RefreshCw,
     Settings,
     ShieldCheck,
     Users,
@@ -20,7 +21,14 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useSession } from "@/lib/auth-client";
 import type { RecruiterJob } from "@/lib/job-types";
+import { moderateJob } from "@/lib/jobs-api";
+import {
+    fetchPaymentsSummary,
+    type PaymentRecord,
+    type PaymentsSummaryResponse,
+} from "@/lib/payments-api";
 
 import {
     EmptyState,
@@ -586,10 +594,13 @@ export function AdminCompaniesPage() {
 type AdminJobRow = Omit<RecruiterJob, "status"> & { status: string };
 
 export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
+    const { data: session, isPending: sessionLoading } = useSession();
+    const adminId = session?.user?.id ?? null;
     const [jobs, setJobs] = React.useState<AdminJobRow[]>(initialJobs);
     const [query, setQuery] = React.useState("");
     const [status, setStatus] = React.useState("All");
     const [notice, setNotice] = React.useState<string | null>(null);
+    const [pendingId, setPendingId] = React.useState<string | null>(null);
 
     const results = jobs.filter((job) => {
         const matchesQuery =
@@ -602,17 +613,47 @@ export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
         return matchesQuery && matchesStatus;
     });
 
-    function setJobStatus(id: string, nextStatus: string) {
+    async function setJobStatus(id: string, nextStatus: "Active" | "Flagged") {
+        if (pendingId) {
+            return;
+        }
+
         const job = jobs.find((item) => item.id === id);
 
-        setJobs((current) =>
-            current.map((item) =>
-                item.id === id ? { ...item, status: nextStatus } : item
-            )
-        );
+        if (!adminId) {
+            setNotice("Sign in as an admin to moderate job postings.");
+            return;
+        }
 
-        if (job) {
-            setNotice(`${job.title} marked ${nextStatus.toLowerCase()}.`);
+        setPendingId(id);
+        setNotice(null);
+
+        try {
+            const updated = await moderateJob(id, nextStatus, adminId);
+
+            setJobs((current) =>
+                current.map((item) =>
+                    item.id === id
+                        ? { ...item, status: updated.status }
+                        : item
+                )
+            );
+
+            if (job) {
+                setNotice(
+                    nextStatus === "Active"
+                        ? `${job.title} approved. The recruiter has been notified.`
+                        : `${job.title} flagged. The recruiter has been notified.`
+                );
+            }
+        } catch (error) {
+            setNotice(
+                error instanceof Error
+                    ? error.message
+                    : "Unable to moderate this job posting."
+            );
+        } finally {
+            setPendingId(null);
         }
     }
 
@@ -684,6 +725,7 @@ export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
                         className="sm:w-36"
                         options={[
                             "All",
+                            "Pending",
                             "Active",
                             "Paused",
                             "Draft",
@@ -731,19 +773,37 @@ export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                setJobStatus(job.id, "Active")
+                                                void setJobStatus(
+                                                    job.id,
+                                                    "Active"
+                                                )
                                             }
-                                            disabled={job.status === "Active"}
+                                            disabled={
+                                                sessionLoading ||
+                                                !adminId ||
+                                                pendingId === job.id ||
+                                                job.status === "Active"
+                                            }
                                             className={subtleButtonClass}
                                         >
-                                            Approve
+                                            {pendingId === job.id
+                                                ? "Saving..."
+                                                : "Approve"}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() =>
-                                                setJobStatus(job.id, "Flagged")
+                                                void setJobStatus(
+                                                    job.id,
+                                                    "Flagged"
+                                                )
                                             }
-                                            disabled={job.status === "Flagged"}
+                                            disabled={
+                                                sessionLoading ||
+                                                !adminId ||
+                                                pendingId === job.id ||
+                                                job.status === "Flagged"
+                                            }
                                             aria-label={`Flag ${job.title}`}
                                             className="inline-flex size-7 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.02] text-[#7c7f87] transition-colors hover:bg-amber-400/10 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                                         >
@@ -760,52 +820,124 @@ export function AdminJobsPage({ jobs: initialJobs }: { jobs: RecruiterJob[] }) {
     );
 }
 
-const transactions = [
-    {
-        id: "TXN-9042",
-        customer: "Nova Labs",
-        plan: "Premium recruiter",
-        amount: "$149.00",
-        date: "Mar 12, 2026",
-        status: "Paid",
-    },
-    {
-        id: "TXN-9041",
-        customer: "Maya Chen",
-        plan: "Professional seeker",
-        amount: "$19.00",
-        date: "Mar 12, 2026",
-        status: "Paid",
-    },
-    {
-        id: "TXN-9040",
-        customer: "Vercel",
-        plan: "Premium recruiter",
-        amount: "$149.00",
-        date: "Mar 11, 2026",
-        status: "Paid",
-    },
-    {
-        id: "TXN-9039",
-        customer: "Priya Nair",
-        plan: "Professional seeker",
-        amount: "$19.00",
-        date: "Mar 11, 2026",
-        status: "Refunded",
-    },
-    {
-        id: "TXN-9038",
-        customer: "Nimbus Cloud",
-        plan: "Premium recruiter",
-        amount: "$149.00",
-        date: "Mar 10, 2026",
-        status: "Failed",
-    },
-];
+const PAYMENTS_REFRESH_MS = 60_000;
+
+function formatBdt(value: number) {
+    return `৳${value.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    })}`;
+}
+
+function formatUsd(value: number) {
+    return `$${value.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    })}`;
+}
+
+function formatPlan(plan?: string) {
+    if (plan === "premium") return "Premium plan";
+    if (plan === "application") return "Application fee";
+    return plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : "Payment";
+}
+
+function formatPaymentDate(value?: string | Date) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+
+    return date.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+    });
+}
+
+function getPaymentStatus(payment: PaymentRecord) {
+    if (payment.payment_status === "paid") return "Paid";
+    if (payment.status === "complete") return "Paid";
+    return payment.payment_status
+        ? payment.payment_status.charAt(0).toUpperCase() +
+              payment.payment_status.slice(1)
+        : "Failed";
+}
 
 export function AdminPaymentsPage() {
     const [query, setQuery] = React.useState("");
     const [notice, setNotice] = React.useState<string | null>(null);
+    const [paymentsData, setPaymentsData] =
+        React.useState<PaymentsSummaryResponse | null>(null);
+    const [isLoading, setIsLoading] = React.useState(true);
+    const [error, setError] = React.useState<string | null>(null);
+    const [lastSyncedAt, setLastSyncedAt] = React.useState<Date | null>(null);
+
+    const loadPayments = React.useCallback(async () => {
+        try {
+            const data = await fetchPaymentsSummary();
+            setPaymentsData(data);
+            setError(null);
+            setLastSyncedAt(new Date());
+        } catch (err) {
+            setError(
+                err instanceof Error ? err.message : "Unable to load payments."
+            );
+        } finally {
+            setIsLoading(false);
+        }
+    }, []);
+
+    React.useEffect(() => {
+        const initial = window.setTimeout(() => {
+            void loadPayments();
+        }, 0);
+
+        // Auto-refresh the amounts (and the live USD -> BDT rate) while the
+        // page is open, and immediately when the tab becomes visible again.
+        const interval = window.setInterval(() => {
+            if (document.visibilityState === "visible") {
+                void loadPayments();
+            }
+        }, PAYMENTS_REFRESH_MS);
+
+        const handleVisibility = () => {
+            if (document.visibilityState === "visible") {
+                void loadPayments();
+            }
+        };
+
+        document.addEventListener("visibilitychange", handleVisibility);
+
+        return () => {
+            window.clearTimeout(initial);
+            window.clearInterval(interval);
+            document.removeEventListener("visibilitychange", handleVisibility);
+        };
+    }, [loadPayments]);
+
+    const payments = paymentsData?.payments ?? [];
+    const summary = paymentsData?.summary;
+    const bdtRate = paymentsData?.bdt_rate ?? 0;
+    const totalPaidBdt = summary?.total_paid_bdt ?? 0;
+    const totalPaidUsd = summary?.total_paid_usd ?? 0;
+    const paidCount = summary?.paid_count ?? 0;
+    const totalCount = summary?.total_count ?? payments.length;
+    const unpaidCount = Math.max(0, totalCount - paidCount);
+
+    const transactions = payments.map((payment) => ({
+        id: `TXN-${String(payment._id ?? payment.sessionId)
+            .slice(-6)
+            .toUpperCase()}`,
+        customer: payment.customer_email || "Unknown customer",
+        plan: formatPlan(payment.plan),
+        amountBdt: formatBdt(payment.amount_bdt),
+        amountUsd:
+            payment.currency === "USD"
+                ? formatUsd(payment.amount)
+                : `${payment.amount} ${payment.currency}`,
+        date: formatPaymentDate(payment.createdAt),
+        status: getPaymentStatus(payment),
+    }));
 
     const results = transactions.filter(
         (transaction) =>
@@ -815,6 +947,25 @@ export function AdminPaymentsPage() {
                 .includes(query.toLowerCase())
     );
 
+    const paidPayments = payments.filter(
+        (payment) => payment.payment_status === "paid"
+    );
+    const planTotals = new Map<string, number>();
+
+    for (const payment of paidPayments) {
+        const label = formatPlan(payment.plan);
+        planTotals.set(label, (planTotals.get(label) ?? 0) + payment.amount_bdt);
+    }
+
+    const planBreakdown = Array.from(planTotals.entries()).map(
+        ([label, amount]) => ({
+            label,
+            value:
+                totalPaidBdt > 0 ? Math.round((amount / totalPaidBdt) * 100) : 0,
+            amount: formatBdt(amount),
+        })
+    );
+
     return (
         <div className="space-y-6">
             <PageHeading
@@ -822,49 +973,71 @@ export function AdminPaymentsPage() {
                 title="Payments"
                 description="Track revenue, review transactions and manage payouts."
                 action={
-                    <button
-                        type="button"
-                        onClick={() =>
-                            setNotice("Payout settings require a connected bank account.")
-                        }
-                        className={secondaryButtonClass}
-                    >
-                        <Wallet className="size-3.5" />
-                        Payout settings
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            onClick={() => void loadPayments()}
+                            className={secondaryButtonClass}
+                        >
+                            <RefreshCw
+                                className={cn(
+                                    "size-3.5",
+                                    isLoading && "animate-spin"
+                                )}
+                            />
+                            Refresh
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setNotice(
+                                    "Payout settings require a connected bank account."
+                                )
+                            }
+                            className={secondaryButtonClass}
+                        >
+                            <Wallet className="size-3.5" />
+                            Payout settings
+                        </button>
+                    </>
                 }
             />
 
-            <Toast message={notice} />
+            <Toast message={notice ?? error} />
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
-                    label="Monthly revenue"
-                    value="$48.2k"
-                    trend={{ value: "+9.4%", direction: "up" }}
-                    detail="vs. last month"
+                    label="Total revenue (BDT)"
+                    value={formatBdt(totalPaidBdt)}
+                    detail={
+                        bdtRate > 0
+                            ? `${formatUsd(totalPaidUsd)} · 1 USD = ৳${bdtRate.toLocaleString(
+                                  "en-US",
+                                  { maximumFractionDigits: 4 }
+                              )}`
+                            : "Live USD to BDT conversion"
+                    }
                     icon={DollarSign}
                     accent="purple"
                 />
                 <StatCard
-                    label="Active subscriptions"
-                    value="1,284"
-                    trend={{ value: "+72 this month", direction: "up" }}
-                    detail="Seekers and recruiters"
+                    label="Paid payments"
+                    value={String(paidCount)}
+                    detail={`${totalCount} total record${totalCount === 1 ? "" : "s"}`}
                     icon={CreditCard}
                     accent="blue"
                 />
                 <StatCard
-                    label="Avg. revenue per user"
-                    value="$37.50"
-                    detail="Blended across plans"
+                    label="Avg. payment"
+                    value={formatBdt(paidCount > 0 ? totalPaidBdt / paidCount : 0)}
+                    detail="Across paid payments"
                     icon={Activity}
                     accent="pink"
                 />
                 <StatCard
-                    label="Failed payments"
-                    value="6"
-                    detail="Retry scheduled"
+                    label="Unpaid payments"
+                    value={String(unpaidCount)}
+                    detail={unpaidCount > 0 ? "Needs review" : "All payments settled"}
                     icon={X}
                     accent="green"
                 />
@@ -873,7 +1046,14 @@ export function AdminPaymentsPage() {
             <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
                 <Panel
                     title="Transactions"
-                    description="Most recent payments across the platform"
+                    description={
+                        lastSyncedAt
+                            ? `Live from MongoDB · auto-updates every 60s · last synced ${lastSyncedAt.toLocaleTimeString(
+                                  "en-US",
+                                  { hour: "2-digit", minute: "2-digit" }
+                              )}`
+                            : "Most recent payments across the platform"
+                    }
                     contentClassName="space-y-4 pt-4"
                 >
                     <SearchField
@@ -882,65 +1062,88 @@ export function AdminPaymentsPage() {
                         placeholder="Search transaction, customer or plan..."
                     />
 
-                    <TableShell>
-                        <TableHead>
-                            <span className="grid grid-cols-[90px_minmax(0,1.2fr)_minmax(0,1.2fr)_80px_80px_80px] gap-3">
-                                <span>Txn</span>
-                                <span>Customer</span>
-                                <span>Plan</span>
-                                <span>Amount</span>
-                                <span>Date</span>
-                                <span>Status</span>
-                            </span>
-                        </TableHead>
-                        {results.map((transaction) => (
-                            <TableRow key={transaction.id}>
-                                <span className="grid grid-cols-[90px_minmax(0,1.2fr)_minmax(0,1.2fr)_80px_80px_80px] gap-3">
-                                    <span className="font-medium text-[#f4f4f5]">
-                                        {transaction.id}
-                                    </span>
-                                    <span className="truncate text-[#a1a4aa]">
-                                        {transaction.customer}
-                                    </span>
-                                    <span className="truncate text-[#7c7f87]">
-                                        {transaction.plan}
-                                    </span>
-                                    <span className="text-[#a1a4aa]">
-                                        {transaction.amount}
-                                    </span>
-                                    <span className="text-[#7c7f87]">
-                                        {transaction.date}
-                                    </span>
-                                    <StatusPill status={transaction.status} />
+                    {results.length === 0 ? (
+                        <EmptyState
+                            icon={CreditCard}
+                            title={
+                                isLoading
+                                    ? "Loading payments..."
+                                    : "No payments found"
+                            }
+                            description={
+                                isLoading
+                                    ? "Fetching the latest payments and BDT amounts."
+                                    : "No payment matches this search yet."
+                            }
+                        />
+                    ) : (
+                        <TableShell>
+                            <TableHead>
+                                <span className="grid grid-cols-[90px_minmax(0,1.2fr)_minmax(0,1fr)_120px_100px_80px] gap-3">
+                                    <span>Txn</span>
+                                    <span>Customer</span>
+                                    <span>Plan</span>
+                                    <span>Amount (BDT)</span>
+                                    <span>Date</span>
+                                    <span>Status</span>
                                 </span>
-                            </TableRow>
-                        ))}
-                    </TableShell>
+                            </TableHead>
+                            {results.map((transaction) => (
+                                <TableRow key={transaction.id}>
+                                    <span className="grid grid-cols-[90px_minmax(0,1.2fr)_minmax(0,1fr)_120px_100px_80px] gap-3">
+                                        <span className="font-medium text-[#f4f4f5]">
+                                            {transaction.id}
+                                        </span>
+                                        <span className="truncate text-[#a1a4aa]">
+                                            {transaction.customer}
+                                        </span>
+                                        <span className="truncate text-[#7c7f87]">
+                                            {transaction.plan}
+                                        </span>
+                                        <span className="flex flex-col text-[#f4f4f5]">
+                                            <span className="font-medium">
+                                                {transaction.amountBdt}
+                                            </span>
+                                            <span className="text-[10px] text-[#7c7f87]">
+                                                {transaction.amountUsd}
+                                            </span>
+                                        </span>
+                                        <span className="text-[#7c7f87]">
+                                            {transaction.date}
+                                        </span>
+                                        <StatusPill status={transaction.status} />
+                                    </span>
+                                </TableRow>
+                            ))}
+                        </TableShell>
+                    )}
                 </Panel>
 
                 <div className="flex flex-col gap-6">
                     <Panel
                         title="Revenue mix"
-                        description="Subscription breakdown this month"
+                        description="Paid payments by plan (BDT)"
                         contentClassName="space-y-4 pt-4"
                     >
-                        {[
-                            { label: "Premium recruiter", value: 68, amount: "$32.8k" },
-                            { label: "Professional seeker", value: 24, amount: "$11.6k" },
-                            { label: "Boosts & add-ons", value: 8, amount: "$3.8k" },
-                        ].map((item) => (
-                            <div key={item.label}>
-                                <div className="mb-1.5 flex items-center justify-between font-inter text-xs">
-                                    <span className="text-[#a1a4aa]">
-                                        {item.label}
-                                    </span>
-                                    <span className="font-semibold text-[#f4f4f5]">
-                                        {item.amount}
-                                    </span>
+                        {planBreakdown.length === 0 ? (
+                            <p className="font-inter text-xs text-[#7c7f87]">
+                                No paid payments yet.
+                            </p>
+                        ) : (
+                            planBreakdown.map((item) => (
+                                <div key={item.label}>
+                                    <div className="mb-1.5 flex items-center justify-between font-inter text-xs">
+                                        <span className="text-[#a1a4aa]">
+                                            {item.label}
+                                        </span>
+                                        <span className="font-semibold text-[#f4f4f5]">
+                                            {item.amount}
+                                        </span>
+                                    </div>
+                                    <ProgressBar value={item.value} />
                                 </div>
-                                <ProgressBar value={item.value} />
-                            </div>
-                        ))}
+                            ))
+                        )}
                     </Panel>
 
                     <Panel
@@ -957,7 +1160,7 @@ export function AdminPaymentsPage() {
                                     Business checking · 8821
                                 </p>
                                 <p className="font-inter text-[10px] text-[#7c7f87]">
-                                    Next payout Mar 15 · $12,480
+                                    Collected so far · {formatBdt(totalPaidBdt)}
                                 </p>
                             </div>
                         </div>

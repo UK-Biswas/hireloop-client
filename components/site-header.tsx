@@ -77,7 +77,7 @@ export function SiteHeader() {
     : "/dashboard/seeker"
 
   const navLinks: NavLink[] = [
-    { label: "Browse Jobs", sectionId: "jobs" },
+    { label: "Browse Jobs", href: "/browse-jobs" },
     { label: "Company", sectionId: "company" },
     { label: "Pricing", sectionId: "pricing" },
     { label: "Dashboard", href: dashboardHref },

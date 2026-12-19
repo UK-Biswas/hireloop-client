@@ -8,8 +8,10 @@ import {
     createJob,
     deleteJob,
     duplicateJob,
+    fetchJobs,
+    fetchJobsForRecruiter,
     updateJob,
-} from "@/lib/jobs-repository";
+} from "@/lib/jobs-api";
 import type { JobPatch, NewJobInput, RecruiterJob } from "@/lib/job-types";
 
 const JOBS_PATH = "/dashboard/recruiter/jobs";
@@ -26,6 +28,22 @@ async function requireRecruiter() {
     ) {
         throw new Error("Sign in as a recruiter to manage job postings.");
     }
+
+    return session.user;
+}
+
+async function requireOwnedJob(id: string, user: { id: string; role: string }) {
+    const jobs =
+        user.role === "admin"
+            ? await fetchJobs()
+            : await fetchJobsForRecruiter(user.id);
+    const job = jobs.find((item) => item.id === id);
+
+    if (!job) {
+        throw new Error("You can only manage your own job postings.");
+    }
+
+    return job;
 }
 
 function refreshJobs() {
@@ -37,9 +55,9 @@ function refreshJobs() {
 export async function createJobAction(
     input: NewJobInput
 ): Promise<RecruiterJob> {
-    await requireRecruiter();
+    const user = await requireRecruiter();
 
-    const job = await createJob(input);
+    const job = await createJob(input, user.id);
     refreshJobs();
 
     return job;
@@ -49,7 +67,8 @@ export async function updateJobAction(
     id: string,
     patch: JobPatch
 ): Promise<RecruiterJob> {
-    await requireRecruiter();
+    const user = await requireRecruiter();
+    await requireOwnedJob(id, user);
 
     const job = await updateJob(id, patch);
     refreshJobs();
@@ -58,7 +77,8 @@ export async function updateJobAction(
 }
 
 export async function deleteJobAction(id: string): Promise<boolean> {
-    await requireRecruiter();
+    const user = await requireRecruiter();
+    await requireOwnedJob(id, user);
 
     const deleted = await deleteJob(id);
     refreshJobs();
@@ -69,9 +89,10 @@ export async function deleteJobAction(id: string): Promise<boolean> {
 export async function duplicateJobAction(
     id: string
 ): Promise<RecruiterJob | null> {
-    await requireRecruiter();
+    const user = await requireRecruiter();
+    await requireOwnedJob(id, user);
 
-    const job = await duplicateJob(id);
+    const job = await duplicateJob(id, user.id);
     refreshJobs();
 
     return job;

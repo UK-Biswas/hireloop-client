@@ -50,6 +50,7 @@ function toRecruiterJob(doc: JobDocument): RecruiterJob {
         workMode: doc.workMode,
         salary: doc.salary,
         description: doc.description ?? "",
+        category: doc.category ?? "",
         status: doc.status,
         applicants: doc.applicants ?? 0,
         posted: doc.posted,
@@ -119,6 +120,9 @@ function normalizeJobInput(input: NewJobInput): NewJobInput {
         description: cleanString(input.description, "Description", {
             maxLength: 5000,
         }),
+        category: cleanString(input.category, "Category", {
+            maxLength: 120,
+        }),
     };
 }
 
@@ -168,6 +172,11 @@ function normalizeJobPatch(patch: JobPatch): JobPatch {
     if ("description" in patch) {
         normalized.description = cleanString(patch.description, "Description", {
             maxLength: 5000,
+        });
+    }
+    if ("category" in patch) {
+        normalized.category = cleanString(patch.category, "Category", {
+            maxLength: 120,
         });
     }
     if ("status" in patch) {
